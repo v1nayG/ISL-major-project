@@ -80,7 +80,6 @@ export function App() {
         )}
         {page === 'auth' && (
           <AuthPage
-            overview={overview}
             onAuthSuccess={handleAuthSuccess}
             onNavigate={navigate}
           />

@@ -1,9 +1,7 @@
-import { ArrowRight, LogOut } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowUpRight, LogOut } from 'lucide-react';
 import type { PageRoute, User } from '../../types';
 import { Avatar } from '../ui/avatar';
-import { Badge } from '../ui/badge';
-import { Button } from '../ui/button';
-import { SegmentedControl } from '../ui/segmented-control';
 
 export type StudioTab = 'live' | 'evaluation' | 'dataset';
 
@@ -18,8 +16,8 @@ interface SiteHeaderProps {
 
 export function BrandMark() {
   return (
-    <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-neutral-900 text-white shrink-0">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#030712] text-white shrink-0">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path
           d="M7 14.5V9.5M12 16.5V7.5M17 14.5V10.5"
           stroke="currentColor"
@@ -31,7 +29,43 @@ export function BrandMark() {
   );
 }
 
-/** Sticky pure-white header adapted from 21st.dev Header 3 (@shaban / Efferd). */
+/** Signature pill CTA button from shadcnspace/blocks/hero-01 */
+export function PillActionButton({
+  label,
+  onClick,
+  size = 'md',
+}: {
+  label: string;
+  onClick: () => void;
+  size?: 'md' | 'lg';
+}) {
+  const isLg = size === 'lg';
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`group relative inline-flex w-fit cursor-pointer items-center overflow-hidden rounded-full bg-[#030712] font-medium text-white transition-all duration-500 ${
+        isLg ? 'h-12 p-1 ps-6 pe-14 text-sm hover:ps-14 hover:pe-6' : 'h-10 p-1 ps-5 pe-12 text-sm hover:ps-12 hover:pe-5'
+      }`}
+    >
+      <span className="relative z-10 whitespace-nowrap transition-all duration-500">{label}</span>
+      <span
+        className={`absolute right-1 flex items-center justify-center rounded-full bg-white text-[#030712] transition-all duration-500 group-hover:rotate-45 ${
+          isLg
+            ? 'h-10 w-10 group-hover:right-[calc(100%-44px)]'
+            : 'h-8 w-8 group-hover:right-[calc(100%-36px)]'
+        }`}
+      >
+        <ArrowUpRight className="h-4 w-4" />
+      </span>
+    </button>
+  );
+}
+
+/**
+ * Floating pill navigation header adapted directly from shadcnspace/blocks/hero-01/header.tsx.
+ * Uniform across Landing, Auth, and Studio views.
+ */
 export function SiteHeader({
   page,
   user,
@@ -40,137 +74,164 @@ export function SiteHeader({
   onNavigate,
   onSignOut,
 }: SiteHeaderProps) {
+  const [sticky, setSticky] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setSticky(window.scrollY >= 32);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-neutral-200 bg-white">
-      <nav className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
-        <div className="flex items-center gap-6">
-          <button
-            type="button"
-            onClick={() => onNavigate('landing')}
-            className="flex items-center gap-2.5 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-neutral-100"
-          >
-            <BrandMark />
-            <span className="text-[15px] font-semibold tracking-tight text-neutral-950">
-              SignBridge
-            </span>
-          </button>
+    <header className="sticky top-0 z-50 flex h-20 w-full items-center justify-center px-4">
+      <div
+        className={`flex h-fit w-full max-w-6xl items-center justify-between gap-4 transition-all duration-500 ${
+          sticky
+            ? 'rounded-full border border-neutral-200/80 bg-white/85 px-3 py-2 shadow-lg shadow-black/[0.04] backdrop-blur-lg'
+            : 'border border-transparent bg-transparent py-2'
+        }`}
+      >
+        {/* Brand */}
+        <button
+          type="button"
+          onClick={() => onNavigate('landing')}
+          className="flex cursor-pointer items-center gap-2.5 text-left"
+        >
+          <BrandMark />
+          <span className="text-[16px] font-semibold tracking-tight text-[#030712]">
+            SignBridge
+          </span>
+        </button>
 
-          {page === 'landing' && (
-            <div className="hidden md:flex items-center gap-1">
-              <a
-                href="#demo"
-                className="rounded-md px-3 py-1.5 text-sm font-medium text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950"
-              >
-                Live Demo
-              </a>
-              <a
-                href="#benchmarks"
-                className="rounded-md px-3 py-1.5 text-sm font-medium text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950"
-              >
-                Models
-              </a>
-              <a
-                href="#pipeline"
-                className="rounded-md px-3 py-1.5 text-sm font-medium text-neutral-600 transition-colors hover:bg-neutral-100 hover:text-neutral-950"
-              >
-                Pipeline
-              </a>
-            </div>
-          )}
+        {/* Center Pill Track (Landing anchors OR Studio tab switcher) */}
+        {page === 'landing' && (
+          <nav className="hidden md:flex items-center rounded-full bg-neutral-100 p-1">
+            <a
+              href="#top"
+              className="rounded-full bg-white px-4 py-1.5 text-sm font-medium text-[#030712] shadow-xs transition"
+            >
+              Home
+            </a>
+            <a
+              href="#demo"
+              className="rounded-full px-4 py-1.5 text-sm font-medium text-neutral-500 transition hover:bg-white hover:text-[#030712]"
+            >
+              Live Demo
+            </a>
+            <a
+              href="#features"
+              className="rounded-full px-4 py-1.5 text-sm font-medium text-neutral-500 transition hover:bg-white hover:text-[#030712]"
+            >
+              Features
+            </a>
+            <button
+              type="button"
+              onClick={() => onNavigate('studio')}
+              className="cursor-pointer rounded-full px-4 py-1.5 text-sm font-medium text-neutral-500 transition hover:bg-white hover:text-[#030712]"
+            >
+              Studio
+            </button>
+          </nav>
+        )}
 
-          {page === 'studio' && onStudioTabChange && (
-            <div className="hidden sm:block">
-              <SegmentedControl<StudioTab>
-                variant="tray"
-                size="sm"
-                kind="tabs"
-                aria-label="Studio workspace views"
-                value={studioTab}
-                onChange={onStudioTabChange}
-                options={[
-                  { value: 'live', label: 'Live Studio' },
-                  { value: 'evaluation', label: 'Evaluation' },
-                  { value: 'dataset', label: 'Dataset' },
-                ]}
-              />
-            </div>
-          )}
-        </div>
+        {page === 'studio' && onStudioTabChange && (
+          <nav className="hidden md:flex items-center rounded-full bg-neutral-100 p-1">
+            {(
+              [
+                ['live', 'Live Studio'],
+                ['evaluation', 'Evaluation'],
+                ['dataset', 'Dataset'],
+              ] as [StudioTab, string][]
+            ).map(([val, label]) => {
+              const active = studioTab === val;
+              return (
+                <button
+                  key={val}
+                  type="button"
+                  onClick={() => onStudioTabChange(val)}
+                  className={`cursor-pointer rounded-full px-4 py-1.5 text-sm font-medium transition ${
+                    active
+                      ? 'bg-white text-[#030712] shadow-xs'
+                      : 'text-neutral-500 hover:bg-white/70 hover:text-[#030712]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
+        )}
 
-        <div className="flex items-center gap-2">
+        {/* Right Actions */}
+        <div className="flex items-center gap-2.5">
           {page === 'landing' && (
             <>
               {user ? (
                 <>
-                  <span className="hidden sm:inline-flex items-center gap-2 pr-1 text-xs text-neutral-500">
-                    <Avatar name={user.name} size={24} />
-                    <span>{user.name}</span>
-                  </span>
-                  <Button variant="secondary" size="md" onClick={onSignOut}>
-                    Sign out
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="md"
-                    iconRight={<ArrowRight className="h-3.5 w-3.5" />}
-                    onClick={() => onNavigate('studio')}
+                  <button
+                    type="button"
+                    onClick={onSignOut}
+                    className="hidden sm:inline-flex h-10 cursor-pointer items-center rounded-full border border-neutral-200 bg-white px-4 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50"
                   >
-                    Open Studio
-                  </Button>
+                    Sign out
+                  </button>
+                  <PillActionButton label="Open Studio" onClick={() => onNavigate('studio')} />
                 </>
               ) : (
                 <>
-                  <Button variant="secondary" size="md" onClick={() => onNavigate('auth')}>
-                    Sign in
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="md"
-                    iconRight={<ArrowRight className="h-3.5 w-3.5" />}
-                    onClick={() => onNavigate('studio')}
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('auth')}
+                    className="hidden sm:inline-flex h-10 cursor-pointer items-center rounded-full border border-neutral-200 bg-white px-4 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50"
                   >
-                    Open Studio
-                  </Button>
+                    Sign in
+                  </button>
+                  <PillActionButton label="Open Studio" onClick={() => onNavigate('studio')} />
                 </>
               )}
             </>
           )}
 
           {page === 'auth' && (
-            <Button variant="secondary" size="md" onClick={() => onNavigate('landing')}>
+            <button
+              type="button"
+              onClick={() => onNavigate('landing')}
+              className="inline-flex h-10 cursor-pointer items-center rounded-full border border-neutral-200 bg-white px-4 text-sm font-medium text-neutral-700 transition hover:bg-neutral-50"
+            >
               Back to Home
-            </Button>
+            </button>
           )}
 
           {page === 'studio' && (
             <>
-              <Badge tone="neutral" size="md" className="hidden md:inline-flex">
-                6 Voice Languages
-              </Badge>
-              <div className="flex items-center gap-2 rounded-md border border-neutral-200 bg-white px-2 py-1">
+              <div className="hidden sm:flex items-center gap-2 rounded-full border border-neutral-200 bg-white px-2.5 py-1">
                 <Avatar name={user?.name ?? 'Guest'} size={20} status="online" />
                 <span className="text-xs font-medium text-neutral-700">
                   {user?.name ?? 'Guest'}
                 </span>
               </div>
-              <Button variant="secondary" size="sm" onClick={() => onNavigate('landing')}>
+              <button
+                type="button"
+                onClick={() => onNavigate('landing')}
+                className="inline-flex h-9 cursor-pointer items-center rounded-full border border-neutral-200 bg-white px-3.5 text-xs font-medium text-neutral-700 transition hover:bg-neutral-50"
+              >
                 Home
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                icon={<LogOut className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   onSignOut();
                   onNavigate('auth');
                 }}
+                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-medium text-neutral-500 transition hover:bg-neutral-100 hover:text-neutral-900"
               >
-                {user ? 'Sign out' : 'Sign in'}
-              </Button>
+                <LogOut className="h-3.5 w-3.5" />
+                <span>{user ? 'Sign out' : 'Sign in'}</span>
+              </button>
             </>
           )}
         </div>
-      </nav>
+      </div>
     </header>
   );
 }

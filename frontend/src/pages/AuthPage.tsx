@@ -1,24 +1,20 @@
 import { useState, type FormEvent } from 'react';
-import { Lock, UserCheck } from 'lucide-react';
+import { UserCheck } from 'lucide-react';
 import { loginUser, registerUser } from '../lib/api';
-import type { OverviewData, PageRoute, User } from '../types';
-import { Badge } from '../components/ui/badge';
-import { Button } from '../components/ui/button';
-import { SegmentedControl } from '../components/ui/segmented-control';
+import type { PageRoute, User } from '../types';
+import { BrandMark } from '../components/layout/SiteHeader';
 import { Separator } from '../components/ui/separator';
-import { TextField } from '../components/ui/text-field';
 
 interface AuthPageProps {
-  overview: OverviewData | null;
   onAuthSuccess: (user: User) => void;
   onNavigate: (page: PageRoute) => void;
 }
 
 /**
- * 50/50 split-screen pure-white authentication view adapted from 21st.dev sign-in-3 (@diarmuradi)
- * using affectUI Clean TextField, Button, SegmentedControl, and Separator primitives.
+ * Clean centered authentication view adapted directly from shadcnspace/blocks/login-01/login.tsx
+ * on a pure light/white canvas with subtle geometric ring backdrop.
  */
-export function AuthPage({ overview, onAuthSuccess, onNavigate }: AuthPageProps) {
+export function AuthPage({ onAuthSuccess, onNavigate }: AuthPageProps) {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -53,159 +49,156 @@ export function AuthPage({ overview, onAuthSuccess, onNavigate }: AuthPageProps)
     }
   };
 
-  const islStatic = overview?.evaluations.find((e) => e.id === 'static');
-  const islDynamic = overview?.evaluations.find((e) => e.id === 'dynamic');
-
   return (
-    <main className="mx-auto grid min-h-[calc(100dvh-3.5rem)] w-full max-w-6xl grid-cols-1 items-center bg-white lg:grid-cols-2 lg:gap-6 lg:px-6 lg:py-6">
-      {/* Left Pane — Clean Single-Column Form */}
-      <div className="flex flex-col items-center justify-center px-4 py-8 sm:px-8">
-        <div className="w-full max-w-sm space-y-6">
-          <div className="flex flex-col items-center text-center">
-            <div className="mb-4 inline-flex h-12 w-12 items-center justify-center rounded-full border border-neutral-200 bg-neutral-50 text-neutral-900">
-              <Lock className="h-5 w-5" />
-            </div>
-            <h1 className="text-2xl font-semibold tracking-tight text-neutral-950">
-              {mode === 'signin' ? 'Sign in to SignBridge' : 'Create your account'}
-            </h1>
-            <p className="mt-1.5 text-sm text-neutral-500">
-              Access the real-time sign recognition studio and evaluation dashboard.
-            </p>
-          </div>
-
-          <SegmentedControl<'signin' | 'signup'>
-            variant="tray"
-            fullWidth
-            size="md"
-            value={mode}
-            onChange={(val) => {
-              setMode(val);
-              setError(null);
-            }}
-            options={[
-              { value: 'signin', label: 'Sign in' },
-              { value: 'signup', label: 'Create account' },
-            ]}
-          />
-
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === 'signup' && (
-              <TextField
-                label="Full name"
-                size="lg"
-                placeholder="Vinay G"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-              />
-            )}
-
-            <TextField
-              label="Email"
-              type="email"
-              size="lg"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-
-            <TextField
-              label="Password"
-              type="password"
-              size="lg"
-              placeholder={mode === 'signin' ? 'Enter your password' : 'Minimum 6 characters'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-
-            {mode === 'signup' && (
-              <TextField
-                label="Confirm password"
-                type="password"
-                size="lg"
-                placeholder="Re-enter your password"
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                required
-              />
-            )}
-
-            {error && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-                {error}
-              </div>
-            )}
-
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              loading={loading}
-              style={{ width: '100%' }}
-            >
-              {mode === 'signin' ? 'Sign in' : 'Create account'}
-            </Button>
-          </form>
-
-          <Separator label="or" />
-
-          <Button
-            variant="secondary"
-            size="lg"
-            icon={<UserCheck className="h-4 w-4" />}
-            style={{ width: '100%' }}
-            onClick={() => {
-              onAuthSuccess({ name: 'Guest', email: 'guest@local' });
-              onNavigate('studio');
-            }}
-          >
-            Continue as Guest
-          </Button>
-        </div>
+    <main className="relative flex min-h-[calc(100dvh-5rem)] items-center justify-center overflow-hidden bg-neutral-50/70 px-4 py-10">
+      {/* Subtle geometric circle rings from shadcnspace/login-01 */}
+      <div className="pointer-events-none absolute inset-0 hidden overflow-hidden md:block">
+        <div className="absolute top-0 right-0 h-[760px] w-[760px] translate-x-1/3 -translate-y-1/3 rounded-full border border-neutral-200/70 bg-white/40" />
+        <div className="absolute top-0 right-0 h-[480px] w-[480px] translate-x-1/3 -translate-y-1/3 rounded-full border border-neutral-200/80 bg-white/80" />
       </div>
 
-      {/* Right Pane — Neutral White/Gray Showcase Card (21st.dev sign-in-3) */}
-      <div className="hidden lg:flex flex-col justify-between gap-10 rounded-2xl border border-neutral-200 bg-neutral-50 p-8">
-        <div className="flex items-center justify-between">
-          <Badge tone="neutral" size="md">
-            REVA University · Major Project
-          </Badge>
-          <span className="font-mono-tabular text-xs text-neutral-500">
-            Local PBKDF2 Auth
-          </span>
+      <div className="relative z-10 w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-7 shadow-xs sm:p-10">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <BrandMark />
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-[#030712]">
+              {mode === 'signin' ? 'Welcome to SignBridge' : 'Create your account'}
+            </h1>
+            <p className="mt-1 text-sm text-neutral-500">
+              {mode === 'signin'
+                ? 'Sign in to access the live translation studio'
+                : 'Register a local workspace profile'}
+            </p>
+          </div>
         </div>
 
-        <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-xl border border-neutral-200 bg-white p-4">
-              <div className="text-xs text-neutral-500">ISL Static Signs</div>
-              <div className="font-mono-tabular mt-1 text-2xl font-semibold text-neutral-950">
-                {islStatic ? `${(islStatic.test_accuracy * 100).toFixed(2)}%` : '99.81%'}
-              </div>
-              <div className="mt-1 text-xs text-neutral-500">35 letters &amp; digits</div>
+        {/* Clean pill mode toggle */}
+        <div className="mt-6 grid grid-cols-2 rounded-full bg-neutral-100 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('signin');
+              setError(null);
+            }}
+            className={`cursor-pointer rounded-full py-1.5 text-sm font-medium transition ${
+              mode === 'signin'
+                ? 'bg-white text-[#030712] shadow-xs'
+                : 'text-neutral-500 hover:text-[#030712]'
+            }`}
+          >
+            Sign in
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('signup');
+              setError(null);
+            }}
+            className={`cursor-pointer rounded-full py-1.5 text-sm font-medium transition ${
+              mode === 'signup'
+                ? 'bg-white text-[#030712] shadow-xs'
+                : 'text-neutral-500 hover:text-[#030712]'
+            }`}
+          >
+            Create account
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          {mode === 'signup' && (
+            <div className="space-y-1.5">
+              <label htmlFor="auth-name" className="block text-sm font-normal text-neutral-500">
+                Full name*
+              </label>
+              <input
+                id="auth-name"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Vinay G"
+                required
+                className="h-10 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm text-[#030712] shadow-2xs outline-none transition focus:border-[#030712]"
+              />
             </div>
-            <div className="rounded-xl border border-neutral-200 bg-white p-4">
-              <div className="text-xs text-neutral-500">ISL Word Gestures</div>
-              <div className="font-mono-tabular mt-1 text-2xl font-semibold text-neutral-950">
-                {islDynamic ? `${(islDynamic.test_accuracy * 100).toFixed(2)}%` : '96.55%'}
-              </div>
-              <div className="mt-1 text-xs text-neutral-500">9 continuous words</div>
-            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <label htmlFor="auth-email" className="block text-sm font-normal text-neutral-500">
+              Email*
+            </label>
+            <input
+              id="auth-email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              required
+              className="h-10 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm text-[#030712] shadow-2xs outline-none transition focus:border-[#030712]"
+            />
           </div>
 
-          <blockquote className="space-y-3 border-t border-neutral-200 pt-6">
-            <p className="text-lg font-medium leading-relaxed text-neutral-800">
-              “Hold a letter steady or perform a word gesture — SignBridge normalizes your
-              hand landmarks, builds a clean sentence, and speaks it naturally in Hindi,
-              Marathi, Kannada, Tamil, Telugu, or English.”
-            </p>
-            <footer className="text-xs text-neutral-500">
-              SignBridge Studio · Real-Time Sign-to-Voice Pipeline
-            </footer>
-          </blockquote>
+          <div className="space-y-1.5">
+            <label htmlFor="auth-pass" className="block text-sm font-normal text-neutral-500">
+              Password*
+            </label>
+            <input
+              id="auth-pass"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={mode === 'signin' ? 'Enter your password' : 'Minimum 6 characters'}
+              required
+              className="h-10 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm text-[#030712] shadow-2xs outline-none transition focus:border-[#030712]"
+            />
+          </div>
+
+          {mode === 'signup' && (
+            <div className="space-y-1.5">
+              <label htmlFor="auth-confirm" className="block text-sm font-normal text-neutral-500">
+                Confirm password*
+              </label>
+              <input
+                id="auth-confirm"
+                type="password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                placeholder="Re-enter your password"
+                required
+                className="h-10 w-full rounded-lg border border-neutral-200 bg-white px-3 text-sm text-[#030712] shadow-2xs outline-none transition focus:border-[#030712]"
+              />
+            </div>
+          )}
+
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
+              {error}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="h-10 w-full cursor-pointer rounded-full bg-[#030712] text-sm font-medium text-white transition hover:bg-neutral-800 disabled:opacity-50"
+          >
+            {loading ? 'Please wait...' : mode === 'signin' ? 'Sign in' : 'Create account'}
+          </button>
+        </form>
+
+        <div className="my-5">
+          <Separator label="or" />
         </div>
+
+        <button
+          type="button"
+          onClick={() => {
+            onAuthSuccess({ name: 'Guest', email: 'guest@local' });
+            onNavigate('studio');
+          }}
+          className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-full border border-neutral-200 bg-white text-sm font-medium text-[#030712] transition hover:bg-neutral-50"
+        >
+          <UserCheck className="h-4 w-4 text-neutral-500" />
+          <span>Continue as Guest</span>
+        </button>
       </div>
     </main>
   );
