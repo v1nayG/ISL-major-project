@@ -11,7 +11,7 @@ Supports **Indian Sign Language (ISL)**, **Marathi / Devanagari Sign Language**,
 ## Key Features
 
 - **3 Separated Live Recognition Modes** *(zero cross-mode collisions)*
-  - **`Letters` (`mode = "letters"`):** Masks and renormalizes the static classifier strictly to letter classes (`A–Z` for ISL/ASL, 43 Devanagari characters for Marathi). Includes an inline **Letters Cheat Sheet** with photos, **`1H`/`2H` skeleton badges**, and exact cues right below the camera.
+  - **`Letters` (`mode = "letters"`):** Masks and renormalizes the static classifier strictly to letter classes (`A–Z` for ISL/ASL, 43 Devanagari characters for Marathi). Includes an inline **Letter Sign Guide** with photos, **`1H`/`2H` skeleton badges**, and exact cues right below the camera.
   - **`Numbers` (`mode = "numbers"`):** Masks the ISL static classifier strictly to digits (`1–9`), **plus real-time geometric `0` (closed `O`-ring, 1H) and `10` (both open palms, 2H)** with skeleton guide cards (`0.jpg`, `10.jpg`) and click-to-add support (`0–10` translated in all 6 languages).
   - **`Words` (`mode = "dynamic"`):** Instant 21-point geometric detector ([`src/simple_gestures.py`](src/simple_gestures.py)) for **19 presentation-ready Easy Words** — **zero 30-frame buffer wait**, handedness- and mirror-invariant, including **dynamic beckoning `COME_HERE`** (4 fingers folding/unfolding with thumb still), **`GOOD` = Thumbs UP**, **`BAD` = Thumbs DOWN**, **`OK` = `L`-shape**, **`HOME` = acute-angle roof (`/\`)**, and **`PLEASED` = Namaste (`||`)**. *(Legacy 9-word GRU model stays preserved under `mode = "dynamic_ml"`.)*
 - **Real-Time 21-Point Hand Skeleton Overlay:** Draws crisp emerald (**hand 1**) and sky-blue (**hand 2**) 21-joint MediaPipe skeletons and bounding boxes directly over the mirrored webcam feed.
@@ -29,7 +29,7 @@ flowchart LR
     subgraph Client["Frontend (React + Vite + TypeScript)"]
         CAM["Webcam 320x240 JPEG<br/>(single-in-flight rAF)"]
         OVR["21-Point Skeleton Overlay<br/>(Emerald 1H / Sky Blue 2H)"]
-        UI["Mode Pills: Letters | Numbers | Words<br/>Cheat Sheets & Quick Sign Pad"]
+        UI["Mode Pills: Letters | Numbers | Words<br/>Sign Reference Guides & Quick Sign Pad"]
         TTS_PLAY["Audio Player<br/>(/api/tts MP3)"]
     end
 
@@ -128,7 +128,7 @@ ISL-major-project/
 ├── frontend/                    # React + Vite + TypeScript UI
 │   ├── public/guides/{isl,asl,marathi}/  # Visual reference cards (incl. 0.jpg & 10.jpg)
 │   └── src/
-│       ├── pages/StudioPage.tsx # Live studio, skeleton canvas, mode pills & cheat sheets
+│       ├── pages/StudioPage.tsx # Live studio, skeleton canvas, mode pills & sign guides
 │       ├── components/studio/   # EvaluationView & DatasetView
 │       ├── lib/api.ts           # API & TTS helpers
 │       └── types.ts             # Shared TypeScript interfaces
