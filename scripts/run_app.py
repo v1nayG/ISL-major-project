@@ -15,7 +15,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import config
-from src.i18n import SUPPORTED_LANGUAGES, translate_sign
+from src.i18n import SUPPORTED_LANGUAGES, translate_sentence, translate_sign
 from src.models import load_trained_model
 from src.smoother import PredictionSmoother, SentenceBuilder, SequenceBuffer
 from src.speech import SpeechEngine
@@ -299,7 +299,7 @@ def main() -> None:
                 elif key in (8, 127):  # Backspace
                     sentence.backspace()
                 elif key == ord("s"):
-                    spoken = " ".join(translate_sign(tok, lang=lang) for tok in sentence.text.split())
+                    spoken = translate_sentence(sentence.text, lang=lang, use_web_fallback=True)
                     speech.speak(spoken or sentence.text, lang=lang)
                 elif key == ord("v"):
                     auto_speak = not auto_speak

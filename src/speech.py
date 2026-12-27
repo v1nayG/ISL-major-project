@@ -1,4 +1,4 @@
-"""Non-blocking multilingual text-to-speech engine (gTTS + pygame cache, pyttsx3 fallback)."""
+"""Non-blocking multilingual text-to-speech engine & MP3 synthesis cache."""
 
 from __future__ import annotations
 
@@ -10,6 +10,35 @@ from pathlib import Path
 from typing import Optional, Tuple
 
 import config
+
+
+def synthesize_mp3(
+    text: str,
+    lang: str = "hi",
+    slow: bool = False,
+    cache_dir: Path = config.DATA_DIR / "tts_cache",
+) -> Optional[bytes]:
+    """Synthesize and cache MP3 audio bytes via gTTS for browser or desktop playback."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return None
+    try:
+        from gtts import gTTS
+
+        lang_dir = Path(cache_dir) / lang
+        lang_dir.mkdir(parents=True, exist_ok=True)
+        speed_tag = "slow" if slow else "norm"
+        key = hashlib.sha1(f"{lang}:{speed_tag}:{cleaned}".encode("utf-8")).hexdigest()[:16]
+        mp3_path = lang_dir / f"{key}.mp3"
+
+        if not mp3_path.exists():
+            tld = "co.in" if lang == "en" else "com"
+            tts = gTTS(text=cleaned, lang=lang, tld=tld, slow=slow)
+            tts.save(str(mp3_path))
+
+        return mp3_path.read_bytes()
+    except Exception:
+        return None
 
 
 class SpeechEngine:

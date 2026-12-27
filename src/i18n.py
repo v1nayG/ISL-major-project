@@ -1,8 +1,13 @@
-"""Language mappings for translating recognized sign labels into output text and speech."""
+"""Multilingual translation mappings and sentence translation for sign-to-voice output."""
 
 from __future__ import annotations
 
-from typing import Dict
+import json
+import re
+import urllib.parse
+import urllib.request
+from functools import lru_cache
+from typing import Dict, List
 
 SUPPORTED_LANGUAGES: Dict[str, str] = {
     "hi": "Hindi (हिन्दी)",
@@ -13,18 +18,68 @@ SUPPORTED_LANGUAGES: Dict[str, str] = {
     "en": "English (India)",
 }
 
-# Spoken/text translations for ISL words and digits
+# Spoken/text translations for ISL words, conversational signs, and digits (0-9)
 WORD_TRANSLATIONS: Dict[str, Dict[str, str]] = {
     "hi": {
         "HELLO": "नमस्ते",
+        "HI": "नमस्ते",
         "THANK_YOU": "धन्यवाद",
+        "THANKS": "धन्यवाद",
         "GOOD_MORNING": "सुप्रभात",
         "GOOD_AFTERNOON": "शुभ दोपहर",
         "GOOD_EVENING": "शुभ संध्या",
         "GOOD_NIGHT": "शुभ रात्रि",
         "HOW_ARE_YOU": "आप कैसे हैं",
         "ALRIGHT": "ठीक है",
+        "OK": "ठीक है",
         "PLEASED": "मिलकर खुशी हुई",
+        "WELCOME": "स्वागत है",
+        "PLEASE": "कृपया",
+        "SORRY": "माफ़ कीजिए",
+        "EXCUSE_ME": "माफ़ कीजिए",
+        "YES": "हाँ",
+        "NO": "नहीं",
+        "HELP": "मदद",
+        "WATER": "पानी",
+        "FOOD": "खाना",
+        "GOOD": "अच्छा",
+        "FINE": "ठीक",
+        "NAME": "नाम",
+        "STOP": "रुकिए",
+        "WAIT": "रुकिए",
+        "COME": "आइए",
+        "GO": "जाइए",
+        "EAT": "खाइए",
+        "DRINK": "पीजिए",
+        "I": "मैं",
+        "ME": "मुझे",
+        "MY": "मेरा",
+        "YOU": "आप",
+        "NEED": "चाहिए",
+        "WANT": "चाहता हूँ",
+        "LIKE": "पसंद",
+        "LOVE": "प्यार",
+        "FRIEND": "दोस्त",
+        "FAMILY": "परिवार",
+        "HOME": "घर",
+        "SCHOOL": "स्कूल",
+        "WORK": "काम",
+        "DOCTOR": "डॉक्टर",
+        "HOSPITAL": "अस्पताल",
+        "MEDICINE": "दवाई",
+        "EMERGENCY": "आपातकाल",
+        "MORNING": "सुबह",
+        "AFTERNOON": "दोपहर",
+        "EVENING": "शाम",
+        "NIGHT": "रात",
+        "TODAY": "आज",
+        "TOMORROW": "कल",
+        "TIME": "समय",
+        "WHAT": "क्या",
+        "WHERE": "कहाँ",
+        "WHO": "कौन",
+        "HOW": "कैसे",
+        "0": "शून्य",
         "1": "एक",
         "2": "दो",
         "3": "तीन",
@@ -37,14 +92,64 @@ WORD_TRANSLATIONS: Dict[str, Dict[str, str]] = {
     },
     "mr": {
         "HELLO": "नमस्कार",
+        "HI": "नमस्कार",
         "THANK_YOU": "धन्यवाद",
+        "THANKS": "धन्यवाद",
         "GOOD_MORNING": "सुप्रभात",
         "GOOD_AFTERNOON": "शुभ दुपार",
         "GOOD_EVENING": "शुभ संध्या",
         "GOOD_NIGHT": "शुभ रात्री",
         "HOW_ARE_YOU": "तुम्ही कसे आहात",
         "ALRIGHT": "ठीक आहे",
+        "OK": "ठीक आहे",
         "PLEASED": "भेटून आनंद झाला",
+        "WELCOME": "स्वागत आहे",
+        "PLEASE": "कृपया",
+        "SORRY": "माफ करा",
+        "EXCUSE_ME": "माफ करा",
+        "YES": "हो",
+        "NO": "नाही",
+        "HELP": "मदत",
+        "WATER": "पाणी",
+        "FOOD": "जेवण",
+        "GOOD": "चांगले",
+        "FINE": "ठीक",
+        "NAME": "नाव",
+        "STOP": "थांबा",
+        "WAIT": "थांबा",
+        "COME": "या",
+        "GO": "जा",
+        "EAT": "खा",
+        "DRINK": "प्या",
+        "I": "मी",
+        "ME": "मला",
+        "MY": "माझे",
+        "YOU": "तुम्ही",
+        "NEED": "हवे आहे",
+        "WANT": "पाहिजे",
+        "LIKE": "आवडते",
+        "LOVE": "प्रेम",
+        "FRIEND": "मित्र",
+        "FAMILY": "कुटुंब",
+        "HOME": "घर",
+        "SCHOOL": "शाळा",
+        "WORK": "काम",
+        "DOCTOR": "डॉक्टर",
+        "HOSPITAL": "रुग्णालय",
+        "MEDICINE": "औषध",
+        "EMERGENCY": "आणीबाणी",
+        "MORNING": "सकाळ",
+        "AFTERNOON": "दुपार",
+        "EVENING": "संध्याकाळ",
+        "NIGHT": "रात्र",
+        "TODAY": "आज",
+        "TOMORROW": "उद्या",
+        "TIME": "वेळ",
+        "WHAT": "काय",
+        "WHERE": "कुठे",
+        "WHO": "कोण",
+        "HOW": "कसे",
+        "0": "शून्य",
         "1": "एक",
         "2": "दोन",
         "3": "तीन",
@@ -57,14 +162,64 @@ WORD_TRANSLATIONS: Dict[str, Dict[str, str]] = {
     },
     "kn": {
         "HELLO": "ನಮಸ್ಕಾರ",
+        "HI": "ನಮಸ್ಕಾರ",
         "THANK_YOU": "ಧನ್ಯವಾದಗಳು",
+        "THANKS": "ಧನ್ಯವಾದಗಳು",
         "GOOD_MORNING": "ಶುಭೋದಯ",
         "GOOD_AFTERNOON": "ಶುಭ ಮಧ್ಯಾಹ್ನ",
         "GOOD_EVENING": "ಶುಭ ಸಂಜೆ",
         "GOOD_NIGHT": "ಶುಭ ರಾತ್ರಿ",
         "HOW_ARE_YOU": "ನೀವು ಹೇಗಿದ್ದೀರಿ",
         "ALRIGHT": "ಸರಿ",
+        "OK": "ಸರಿ",
         "PLEASED": "ಸಂತೋಷವಾಯಿತು",
+        "WELCOME": "ಸ್ವಾಗತ",
+        "PLEASE": "ದಯವಿಟ್ಟು",
+        "SORRY": "ಕ್ಷಮಿಸಿ",
+        "EXCUSE_ME": "ಕ್ಷಮಿಸಿ",
+        "YES": "ಹೌದು",
+        "NO": "ಇಲ್ಲ",
+        "HELP": "ಸಹಾಯ",
+        "WATER": "ನೀರು",
+        "FOOD": "ಊಟ",
+        "GOOD": "ಒಳ್ಳೆಯದು",
+        "FINE": "ಚೆನ್ನಾಗಿದೆ",
+        "NAME": "ಹೆಸರು",
+        "STOP": "ನಿಲ್ಲಿಸಿ",
+        "WAIT": "ನಿರೀಕ್ಷಿಸಿ",
+        "COME": "ಬನ್ನಿ",
+        "GO": "ಹೋಗಿ",
+        "EAT": "ತಿನ್ನಿ",
+        "DRINK": "ಕುಡಿಯಿರಿ",
+        "I": "ನಾನು",
+        "ME": "ನನಗೆ",
+        "MY": "ನನ್ನ",
+        "YOU": "ನೀವು",
+        "NEED": "ಬೇಕು",
+        "WANT": "ಬೇಕು",
+        "LIKE": "ಇಷ್ಟ",
+        "LOVE": "ಪ್ರೀತಿ",
+        "FRIEND": "ಸ್ನೇಹಿತ",
+        "FAMILY": "ಕುಟುಂಬ",
+        "HOME": "ಮನೆ",
+        "SCHOOL": "ಶಾಲೆ",
+        "WORK": "ಕೆಲಸ",
+        "DOCTOR": "ವೈದ್ಯರು",
+        "HOSPITAL": "ಆಸ್ಪತ್ರೆ",
+        "MEDICINE": "ಔಷಧಿ",
+        "EMERGENCY": "ತುರ್ತು",
+        "MORNING": "ಬೆಳಿಗ್ಗೆ",
+        "AFTERNOON": "ಮಧ್ಯಾಹ್ನ",
+        "EVENING": "ಸಂಜೆ",
+        "NIGHT": "ರಾತ್ರಿ",
+        "TODAY": "ಇಂದು",
+        "TOMORROW": "ನಾಳೆ",
+        "TIME": "ಸಮಯ",
+        "WHAT": "ಏನು",
+        "WHERE": "ಎಲ್ಲಿ",
+        "WHO": "ಯಾರು",
+        "HOW": "ಹೇಗೆ",
+        "0": "ಸೊನ್ನೆ",
         "1": "ಒಂದು",
         "2": "ಎರಡು",
         "3": "ಮೂರು",
@@ -77,14 +232,64 @@ WORD_TRANSLATIONS: Dict[str, Dict[str, str]] = {
     },
     "ta": {
         "HELLO": "வணக்கம்",
+        "HI": "வணக்கம்",
         "THANK_YOU": "நன்றி",
+        "THANKS": "நன்றி",
         "GOOD_MORNING": "காலை வணக்கம்",
         "GOOD_AFTERNOON": "மதிய வணக்கம்",
         "GOOD_EVENING": "மாலை வணக்கம்",
         "GOOD_NIGHT": "இரவு வணக்கம்",
         "HOW_ARE_YOU": "நீங்கள் எப்படி இருக்கிறீர்கள்",
         "ALRIGHT": "சரி",
+        "OK": "சரி",
         "PLEASED": "மகிழ்ச்சி",
+        "WELCOME": "நல்வரவு",
+        "PLEASE": "தயவுசெய்து",
+        "SORRY": "மன்னிக்கவும்",
+        "EXCUSE_ME": "மன்னிக்கவும்",
+        "YES": "ஆம்",
+        "NO": "இல்லை",
+        "HELP": "உதவி",
+        "WATER": "தண்ணீர்",
+        "FOOD": "உணவு",
+        "GOOD": "நல்லது",
+        "FINE": "நலம்",
+        "NAME": "பெயர்",
+        "STOP": "நிறுத்து",
+        "WAIT": "காத்திருங்கள்",
+        "COME": "வாருங்கள்",
+        "GO": "செல்லுங்கள்",
+        "EAT": "சாப்பிடுங்கள்",
+        "DRINK": "குடியுங்கள்",
+        "I": "நான்",
+        "ME": "எனக்கு",
+        "MY": "என்",
+        "YOU": "நீங்கள்",
+        "NEED": "வேண்டும்",
+        "WANT": "விரும்புகிறேன்",
+        "LIKE": "பிடிக்கும்",
+        "LOVE": "அன்பு",
+        "FRIEND": "நண்பர்",
+        "FAMILY": "குடும்பம்",
+        "HOME": "வீடு",
+        "SCHOOL": "பள்ளி",
+        "WORK": "வேலை",
+        "DOCTOR": "மருத்துவர்",
+        "HOSPITAL": "மருத்துவமனை",
+        "MEDICINE": "மருந்து",
+        "EMERGENCY": "அவசரம்",
+        "MORNING": "காலை",
+        "AFTERNOON": "மதியம்",
+        "EVENING": "மாலை",
+        "NIGHT": "இரவு",
+        "TODAY": "இன்று",
+        "TOMORROW": "நாளை",
+        "TIME": "நேரம்",
+        "WHAT": "என்ன",
+        "WHERE": "எங்கே",
+        "WHO": "யார்",
+        "HOW": "எப்படி",
+        "0": "பூஜ்யம்",
         "1": "ஒன்று",
         "2": "இரண்டு",
         "3": "மூன்று",
@@ -97,19 +302,69 @@ WORD_TRANSLATIONS: Dict[str, Dict[str, str]] = {
     },
     "te": {
         "HELLO": "నమస్కారం",
+        "HI": "నమస్కారం",
         "THANK_YOU": "ధన్యవాదాలు",
+        "THANKS": "ధన్యవాదాలు",
         "GOOD_MORNING": "శుభోదయం",
         "GOOD_AFTERNOON": "శుభ మధ్యాహ్నం",
         "GOOD_EVENING": "శుభ సాయంత్రం",
         "GOOD_NIGHT": "శుభ రాత్రి",
         "HOW_ARE_YOU": "మీరు ఎలా ఉన్నారు",
         "ALRIGHT": "సరే",
+        "OK": "సరే",
         "PLEASED": "సంతోషం",
+        "WELCOME": "స్వాగతం",
+        "PLEASE": "దయచేసి",
+        "SORRY": "క్షమించండి",
+        "EXCUSE_ME": "క్షమించండి",
+        "YES": "అవును",
+        "NO": "కాదు",
+        "HELP": "సహాయం",
+        "WATER": "నీరు",
+        "FOOD": "ఆహారం",
+        "GOOD": "మంచిది",
+        "FINE": "బాగుంది",
+        "NAME": "పేరు",
+        "STOP": "ఆపండి",
+        "WAIT": "ఆగండి",
+        "COME": "రండి",
+        "GO": "వెళ్ళండి",
+        "EAT": "తినండి",
+        "DRINK": "త్రాగండి",
+        "I": "నేను",
+        "ME": "నాకు",
+        "MY": "నా",
+        "YOU": "మీరు",
+        "NEED": "కావాలి",
+        "WANT": "కావాలి",
+        "LIKE": "ఇష్టం",
+        "LOVE": "ప్రేమ",
+        "FRIEND": "స్నేహితుడు",
+        "FAMILY": "కుటుంబం",
+        "HOME": "ఇల్లు",
+        "SCHOOL": "పాఠశాల",
+        "WORK": "పని",
+        "DOCTOR": "డాక్టర్",
+        "HOSPITAL": "ఆసుపత్రి",
+        "MEDICINE": "మందు",
+        "EMERGENCY": "అత్యవసర",
+        "MORNING": "ఉదయం",
+        "AFTERNOON": "మధ్యాహ్నం",
+        "EVENING": "సాయంత్రం",
+        "NIGHT": "రాత్రి",
+        "TODAY": "ఈరోజు",
+        "TOMORROW": "రేపు",
+        "TIME": "సమయం",
+        "WHAT": "ఏమిటి",
+        "WHERE": "ఎక్కడ",
+        "WHO": "ఎవరు",
+        "HOW": "ఎలా",
+        "0": "సున్నా",
         "1": "ఒకటి",
         "2": "రెండు",
         "3": "మూడు",
         "4": "నాలుగు",
-        "5": "ఐదు",
+        "5": "అయిదు",
         "6": "ఆరు",
         "7": "ఏడు",
         "8": "ఎనిమిది",
@@ -117,14 +372,175 @@ WORD_TRANSLATIONS: Dict[str, Dict[str, str]] = {
     },
     "en": {
         "HELLO": "Hello",
+        "HI": "Hi",
         "THANK_YOU": "Thank you",
+        "THANKS": "Thanks",
         "GOOD_MORNING": "Good morning",
         "GOOD_AFTERNOON": "Good afternoon",
         "GOOD_EVENING": "Good evening",
         "GOOD_NIGHT": "Good night",
         "HOW_ARE_YOU": "How are you",
         "ALRIGHT": "Alright",
+        "OK": "Okay",
         "PLEASED": "Pleased to meet you",
+        "WELCOME": "Welcome",
+        "PLEASE": "Please",
+        "SORRY": "Sorry",
+        "EXCUSE_ME": "Excuse me",
+        "YES": "Yes",
+        "NO": "No",
+        "HELP": "Help",
+        "WATER": "Water",
+        "FOOD": "Food",
+        "GOOD": "Good",
+        "FINE": "Fine",
+        "NAME": "Name",
+        "STOP": "Stop",
+        "WAIT": "Wait",
+        "COME": "Come",
+        "GO": "Go",
+        "EAT": "Eat",
+        "DRINK": "Drink",
+        "I": "I",
+        "ME": "Me",
+        "MY": "My",
+        "YOU": "You",
+        "NEED": "Need",
+        "WANT": "Want",
+        "LIKE": "Like",
+        "LOVE": "Love",
+        "FRIEND": "Friend",
+        "FAMILY": "Family",
+        "HOME": "Home",
+        "SCHOOL": "School",
+        "WORK": "Work",
+        "DOCTOR": "Doctor",
+        "HOSPITAL": "Hospital",
+        "MEDICINE": "Medicine",
+        "EMERGENCY": "Emergency",
+        "MORNING": "Morning",
+        "AFTERNOON": "Afternoon",
+        "EVENING": "Evening",
+        "NIGHT": "Night",
+        "TODAY": "Today",
+        "TOMORROW": "Tomorrow",
+        "TIME": "Time",
+        "WHAT": "What",
+        "WHERE": "Where",
+        "WHO": "Who",
+        "HOW": "How",
+    },
+}
+
+# Idiomatic multi-word phrases (matched greedily before word-by-word lookup)
+PHRASE_TRANSLATIONS: Dict[str, Dict[str, str]] = {
+    "hi": {
+        "THANK YOU": "धन्यवाद",
+        "GOOD MORNING": "सुप्रभात",
+        "GOOD AFTERNOON": "शुभ दोपहर",
+        "GOOD EVENING": "शुभ संध्या",
+        "GOOD NIGHT": "शुभ रात्रि",
+        "HOW ARE YOU": "आप कैसे हैं",
+        "EXCUSE ME": "माफ़ कीजिए",
+        "I NEED HELP": "मुझे मदद चाहिए",
+        "NEED HELP": "मदद चाहिए",
+        "I NEED WATER": "मुझे पानी चाहिए",
+        "NEED WATER": "पानी चाहिए",
+        "I NEED FOOD": "मुझे खाना चाहिए",
+        "I AM FINE": "मैं ठीक हूँ",
+        "MY NAME": "मेरा नाम",
+        "CALL DOCTOR": "डॉक्टर को बुलाइए",
+        "PLEASE HELP": "कृपया मदद करें",
+    },
+    "mr": {
+        "THANK YOU": "धन्यवाद",
+        "GOOD MORNING": "सुप्रभात",
+        "GOOD AFTERNOON": "शुभ दुपार",
+        "GOOD EVENING": "शुभ संध्या",
+        "GOOD NIGHT": "शुभ रात्री",
+        "HOW ARE YOU": "तुम्ही कसे आहात",
+        "EXCUSE ME": "माफ करा",
+        "I NEED HELP": "मला मदत हवी आहे",
+        "NEED HELP": "मदत हवी आहे",
+        "I NEED WATER": "मला पाणी हवे आहे",
+        "NEED WATER": "पाणी हवे आहे",
+        "I NEED FOOD": "मला जेवण हवे आहे",
+        "I AM FINE": "मी ठीक आहे",
+        "MY NAME": "माझे नाव",
+        "CALL DOCTOR": "डॉक्टरांना बोलवा",
+        "PLEASE HELP": "कृपया मदत करा",
+    },
+    "kn": {
+        "THANK YOU": "ಧನ್ಯವಾದಗಳು",
+        "GOOD MORNING": "ಶುಭೋದಯ",
+        "GOOD AFTERNOON": "ಶುಭ ಮಧ್ಯಾಹ್ನ",
+        "GOOD EVENING": "ಶುಭ ಸಂಜೆ",
+        "GOOD NIGHT": "ಶುಭ ರಾತ್ರಿ",
+        "HOW ARE YOU": "ನೀವು ಹೇಗಿದ್ದೀರಿ",
+        "EXCUSE ME": "ಕ್ಷಮಿಸಿ",
+        "I NEED HELP": "ನನಗೆ ಸಹಾಯ ಬೇಕು",
+        "NEED HELP": "ಸಹಾಯ ಬೇಕು",
+        "I NEED WATER": "ನನಗೆ ನೀರು ಬೇಕು",
+        "NEED WATER": "ನೀರು ಬೇಕು",
+        "I NEED FOOD": "ನನಗೆ ಊಟ ಬೇಕು",
+        "I AM FINE": "ನಾನು ಚೆನ್ನಾಗಿದ್ದೇನೆ",
+        "MY NAME": "ನನ್ನ ಹೆಸರು",
+        "CALL DOCTOR": "ವೈದ್ಯರನ್ನು ಕರೆಯಿರಿ",
+        "PLEASE HELP": "ದಯವಿಟ್ಟು ಸಹಾಯ ಮಾಡಿ",
+    },
+    "ta": {
+        "THANK YOU": "நன்றி",
+        "GOOD MORNING": "காலை வணக்கம்",
+        "GOOD AFTERNOON": "மதிய வணக்கம்",
+        "GOOD EVENING": "மாலை வணக்கம்",
+        "GOOD NIGHT": "இரவு வணக்கம்",
+        "HOW ARE YOU": "நீங்கள் எப்படி இருக்கிறீர்கள்",
+        "EXCUSE ME": "மன்னிக்கவும்",
+        "I NEED HELP": "எனக்கு உதவி வேண்டும்",
+        "NEED HELP": "உதவி வேண்டும்",
+        "I NEED WATER": "எனக்கு தண்ணீர் வேண்டும்",
+        "NEED WATER": "தண்ணீர் வேண்டும்",
+        "I NEED FOOD": "எனக்கு உணவு வேண்டும்",
+        "I AM FINE": "நான் நலமாக இருக்கிறேன்",
+        "MY NAME": "என் பெயர்",
+        "CALL DOCTOR": "மருத்துவரை அழையுங்கள்",
+        "PLEASE HELP": "தயவுசெய்து உதவுங்கள்",
+    },
+    "te": {
+        "THANK YOU": "ధన్యవాదాలు",
+        "GOOD MORNING": "శుభోదయం",
+        "GOOD AFTERNOON": "శుభ మధ్యాహ్నం",
+        "GOOD EVENING": "శుభ సాయంత్రం",
+        "GOOD NIGHT": "శుభ రాత్రి",
+        "HOW ARE YOU": "మీరు ఎలా ఉన్నారు",
+        "EXCUSE ME": "క్షమించండి",
+        "I NEED HELP": "నాకు సహాయం కావాలి",
+        "NEED HELP": "సహాయం కావాలి",
+        "I NEED WATER": "నాకు నీరు కావాలి",
+        "NEED WATER": "నీరు కావాలి",
+        "I NEED FOOD": "నాకు ఆహారం కావాలి",
+        "I AM FINE": "నేను బాగున్నాను",
+        "MY NAME": "నా పేరు",
+        "CALL DOCTOR": "డాక్టర్ని పిలవండి",
+        "PLEASE HELP": "దయచేసి సహాయం చేయండి",
+    },
+    "en": {
+        "THANK YOU": "Thank you",
+        "GOOD MORNING": "Good morning",
+        "GOOD AFTERNOON": "Good afternoon",
+        "GOOD EVENING": "Good evening",
+        "GOOD NIGHT": "Good night",
+        "HOW ARE YOU": "How are you?",
+        "EXCUSE ME": "Excuse me",
+        "I NEED HELP": "I need help",
+        "NEED HELP": "I need help",
+        "I NEED WATER": "I need water",
+        "NEED WATER": "I need water",
+        "I NEED FOOD": "I need food",
+        "I AM FINE": "I am fine",
+        "MY NAME": "My name",
+        "CALL DOCTOR": "Call a doctor",
+        "PLEASE HELP": "Please help",
     },
 }
 
@@ -178,8 +594,28 @@ DEVANAGARI_MAP: Dict[str, Dict[str, str]] = {
 }
 
 
+@lru_cache(maxsize=256)
+def _web_translate(text: str, target_lang: str) -> str:
+    """Best-effort cached translation fallback for arbitrary finger-spelled words/sentences."""
+    if not text or target_lang == "en":
+        return text
+    try:
+        q = urllib.parse.quote(text)
+        url = (
+            "https://translate.googleapis.com/translate_a/single"
+            f"?client=gtx&sl=auto&tl={urllib.parse.quote(target_lang)}&dt=t&q={q}"
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": "SignBridge/1.0"})
+        with urllib.request.urlopen(req, timeout=1.5) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        translated = "".join(seg[0] for seg in payload[0] if seg and seg[0])
+        return translated.strip() or text
+    except Exception:
+        return text
+
+
 def translate_sign(label: str, lang: str = "hi") -> str:
-    """Return the localized display/spoken string for a sign label in the target language."""
+    """Return the localized display/spoken string for a single sign label."""
     raw = (label or "").strip()
     if not raw:
         return ""
@@ -194,3 +630,66 @@ def translate_sign(label: str, lang: str = "hi") -> str:
     if key in mapping:
         return mapping[key]
     return key.replace("_", " ")
+
+
+def translate_sentence(
+    text: str,
+    lang: str = "hi",
+    use_web_fallback: bool = False,
+) -> str:
+    """Translate a sequence of sign tokens, phrases, or finger-spelled words into `lang`.
+
+    Matches multi-word idiomatic phrases first (e.g., ``GOOD MORNING``, ``THANK YOU``,
+    ``I NEED HELP``), then dictionary words and Devanagari characters, and optionally
+    falls back to a fast cached translator for arbitrary finger-spelled words.
+    """
+    cleaned = re.sub(r"\s+", " ", (text or "").replace("_", " ").strip())
+    if not cleaned:
+        return ""
+
+    words = cleaned.split(" ")
+    phrases = PHRASE_TRANSLATIONS.get(lang, PHRASE_TRANSLATIONS["en"])
+    vocab = WORD_TRANSLATIONS.get(lang, WORD_TRANSLATIONS["en"])
+
+    output_parts: List[str] = []
+    unmatched_buffer: List[str] = []
+
+    def _flush_unmatched() -> None:
+        if not unmatched_buffer:
+            return
+        chunk = " ".join(unmatched_buffer)
+        if use_web_fallback and lang != "en" and any(len(w) > 1 and w.isascii() for w in unmatched_buffer):
+            output_parts.append(_web_translate(chunk.lower(), lang))
+        else:
+            output_parts.extend(translate_sign(w, lang=lang) for w in unmatched_buffer)
+        unmatched_buffer.clear()
+
+    i = 0
+    n = len(words)
+    while i < n:
+        matched_phrase = None
+        matched_len = 0
+        for span in range(min(4, n - i), 1, -1):
+            candidate = " ".join(w.upper() for w in words[i : i + span])
+            if candidate in phrases:
+                matched_phrase = phrases[candidate]
+                matched_len = span
+                break
+
+        if matched_phrase is not None:
+            _flush_unmatched()
+            output_parts.append(matched_phrase)
+            i += matched_len
+            continue
+
+        tok = words[i]
+        upper = tok.upper()
+        if tok in DEVANAGARI_MAP or upper in vocab:
+            _flush_unmatched()
+            output_parts.append(translate_sign(tok, lang=lang))
+        else:
+            unmatched_buffer.append(tok)
+        i += 1
+
+    _flush_unmatched()
+    return " ".join(part for part in output_parts if part).strip()

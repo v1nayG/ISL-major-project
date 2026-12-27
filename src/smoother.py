@@ -9,6 +9,7 @@ from typing import List, Optional, Tuple
 import numpy as np
 
 import config
+from src.i18n import translate_sentence
 
 
 @dataclass
@@ -165,7 +166,7 @@ class SequenceBuffer:
 
 
 class SentenceBuilder:
-    """Builds text cleanly from static characters and dynamic words."""
+    """Builds text cleanly from static characters and dynamic words, supporting live re-translation."""
 
     def __init__(self) -> None:
         self._text: str = ""
@@ -173,6 +174,10 @@ class SentenceBuilder:
     @property
     def text(self) -> str:
         return self._text
+
+    def format_for_language(self, lang: str = "hi", use_web_fallback: bool = False) -> str:
+        """Translate the accumulated canonical sentence into `lang`."""
+        return translate_sentence(self._text, lang=lang, use_web_fallback=use_web_fallback)
 
     def add(self, token: str, is_word: bool = False) -> None:
         if not token:

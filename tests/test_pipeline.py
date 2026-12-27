@@ -14,7 +14,7 @@ from src.dataset import (
     save_dynamic_clip,
     save_static_sample,
 )
-from src.i18n import translate_sign
+from src.i18n import translate_sentence, translate_sign
 from src.smoother import PredictionSmoother, SentenceBuilder, SequenceBuffer
 from src.tracker import extract_features_from_hands
 
@@ -157,3 +157,22 @@ def test_indian_language_translations():
     assert translate_sign("क", "hi") == "क"
     assert translate_sign("क", "en") == "ka"
     assert translate_sign("क", "kn") == "ಕ"
+    assert translate_sign("HELP", "hi") == "मदद"
+    assert translate_sign("WATER", "ta") == "தண்ணீர்"
+    assert translate_sign("PLEASE", "te") == "దయచేసి"
+
+
+def test_sentence_translation_phrases_and_fingerspelling():
+    assert translate_sentence("GOOD MORNING THANK YOU", "hi") == "सुप्रभात धन्यवाद"
+    assert translate_sentence("I NEED WATER", "kn") == "ನನಗೆ ನೀರು ಬೇಕು"
+    assert translate_sentence("HELLO HELP", "mr") == "नमस्कार मदत"
+
+    sb = SentenceBuilder()
+    sb.add("HELLO", is_word=True)
+    sb.add("W")
+    sb.add("A")
+    sb.add("T")
+    sb.add("E")
+    sb.add("R")
+    assert sb.format_for_language("hi") == "नमस्ते पानी"
+    assert sb.format_for_language("ta") == "வணக்கம் தண்ணீர்"

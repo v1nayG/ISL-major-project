@@ -58,7 +58,11 @@ python scripts/train_dynamic.py --tflite
 # Fast OpenCV window (static + dynamic + sentence builder + TTS)
 python scripts/run_app.py
 
-# Polished Streamlit demo UI (Live View + Metrics + Dataset tabs)
+# SignBridge Web UI (React + affectUI + 21st.dev frontend served by Starlette/Uvicorn)
+cd frontend && npm install && npm run build && cd ..
+python server.py
+
+# Legacy Streamlit UI
 streamlit run app_ui.py
 ```
 
