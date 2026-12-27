@@ -94,8 +94,8 @@ FRAME_HEIGHT = 480
 
 # MediaPipe Hands settings
 MAX_NUM_HANDS = 2
-MIN_DETECTION_CONFIDENCE = 0.7
-MIN_TRACKING_CONFIDENCE = 0.5
+MIN_DETECTION_CONFIDENCE = 0.5
+MIN_TRACKING_CONFIDENCE = 0.45
 HAND_CARRYOVER_FRAMES = 3  # Brief carry-over during hand overlap
 
 # Feature vector layout (131-D float32)
@@ -111,12 +111,12 @@ FEATURE_DIM = BOTH_HANDS_SIZE + INTER_HAND_FEATURES       # 131
 # Dynamic sequence settings
 SEQ_LEN = 30
 HAND_LOSS_RESET_FRAMES = 5
-MOTION_THRESHOLD = 0.012  # Mean per-frame L2 delta required to trigger dynamic inference
+MOTION_THRESHOLD = 0.032  # Mean per-frame delta required to trigger dynamic inference
 
 # Prediction smoothing & dwell-time commit
-CONF_THRESHOLD = 0.75
-EMA_ALPHA = 0.35
-DWELL_SECONDS = 0.8
+CONF_THRESHOLD = 0.65
+EMA_ALPHA = 0.40
+DWELL_SECONDS = 0.65
 COOLDOWN_SECONDS = 1.0
 
 # Default vocabularies

@@ -36,12 +36,14 @@ def build_static_mlp(
     model = tf.keras.Sequential(
         [
             layers.Input(shape=(input_dim,), name="landmark_input"),
+            layers.Dense(256, activation="relu"),
+            layers.BatchNormalization(),
+            layers.Dropout(0.35),
             layers.Dense(128, activation="relu"),
             layers.BatchNormalization(),
-            layers.Dropout(0.30),
+            layers.Dropout(0.25),
             layers.Dense(64, activation="relu"),
-            layers.BatchNormalization(),
-            layers.Dropout(0.20),
+            layers.Dropout(0.15),
             layers.Dense(num_classes, activation="softmax", name="probs"),
         ],
         name="isl_static_mlp",

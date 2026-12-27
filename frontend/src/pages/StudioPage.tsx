@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
+  BookOpen,
   Camera,
   Check,
   ChevronDown,
@@ -75,8 +76,9 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
   const [mode, setMode] = useState<string>('auto');
   const [autoSpeak, setAutoSpeak] = useState<boolean>(true);
   const [showTuning, setShowTuning] = useState<boolean>(false);
-  const [confTh, setConfTh] = useState<number>(overview?.conf_threshold ?? 0.75);
-  const [dwellS, setDwellS] = useState<number>(overview?.dwell_seconds ?? 0.8);
+  const [showGuide, setShowGuide] = useState<boolean>(false);
+  const [confTh, setConfTh] = useState<number>(overview?.conf_threshold ?? 0.65);
+  const [dwellS, setDwellS] = useState<number>(overview?.dwell_seconds ?? 0.65);
   const [voiceRate, setVoiceRate] = useState<number>(1.0);
 
   const [canonicalText, setCanonicalText] = useState<string>('');
@@ -571,6 +573,18 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                   </span>
                   <button
                     type="button"
+                    onClick={() => setShowGuide((v) => !v)}
+                    className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition ${
+                      showGuide
+                        ? 'border-[#030712] bg-[#030712] text-white'
+                        : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+                    }`}
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    <span>Sign Guide</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setShowTuning((v) => !v)}
                     className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition ${
                       showTuning
@@ -642,6 +656,46 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                   </label>
                 </div>
               )}
+
+              {/* Expandable Visual Sign Reference Guide */}
+              {showGuide && (() => {
+                const activeSpec = signLanguages.find((s) => s.key === signLang);
+                const labels = activeSpec?.static_labels ?? [];
+                return (
+                  <div className="mt-2.5 rounded-[16px] bg-white p-4">
+                    <div className="mb-3 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-[#030712]">
+                        {activeSpec?.name ?? signLang.toUpperCase()} — Reference Signs
+                      </span>
+                      <span className="text-[11px] text-neutral-500">
+                        {labels.length} signs · 1-hand works Left or Right
+                      </span>
+                    </div>
+                    <div className="grid max-h-72 grid-cols-5 gap-2 overflow-y-auto pr-1 sm:grid-cols-7">
+                      {labels.map((lbl, idx) => {
+                        const isAscii = /^[\x00-\x7F]+$/.test(lbl);
+                        const file = isAscii ? lbl : String(idx).padStart(2, '0');
+                        return (
+                          <div
+                            key={`${signLang}-${lbl}`}
+                            className="overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50 text-center"
+                          >
+                            <img
+                              src={`/guides/${signLang}/${encodeURIComponent(file)}.jpg`}
+                              alt={`Sign ${lbl}`}
+                              loading="lazy"
+                              className="aspect-square w-full object-cover"
+                            />
+                            <div className="py-1 font-mono-tabular text-[11px] font-semibold text-[#030712]">
+                              {lbl}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             {/* RIGHT: Quiet feature-01 Mat — Hero Voice Output, Confidence, Sign Pad */}

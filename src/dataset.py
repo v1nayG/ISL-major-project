@@ -24,45 +24,45 @@ def _rotate_hand_2d(hand_63: np.ndarray, angle_rad: float) -> np.ndarray:
 
 
 def augment_static_vector(vec: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """Augment a single 131-D static landmark vector without altering its label."""
+    """Augment a canonical 131-D static landmark vector without altering its label."""
     out = vec.astype(np.float32).copy()
-    left_present = out[126] > 0.5
-    right_present = out[127] > 0.5
+    has_h0 = out[126] > 0.5
+    has_h1 = out[127] > 0.5
 
-    angle = float(rng.uniform(-np.deg2rad(10.0), np.deg2rad(10.0)))
-    scale = float(rng.uniform(0.92, 1.08))
+    angle = float(rng.uniform(-np.deg2rad(14.0), np.deg2rad(14.0)))
+    scale = float(rng.uniform(0.88, 1.12))
 
-    if left_present:
+    if has_h0:
         hand = _rotate_hand_2d(out[:63], angle) * scale
-        hand += rng.normal(0.0, 0.012, size=hand.shape).astype(np.float32)
+        hand += rng.normal(0.0, 0.015, size=hand.shape).astype(np.float32)
         out[:63] = hand
 
-    if right_present:
+    if has_h1:
         hand = _rotate_hand_2d(out[63:126], angle) * scale
-        hand += rng.normal(0.0, 0.012, size=hand.shape).astype(np.float32)
+        hand += rng.normal(0.0, 0.015, size=hand.shape).astype(np.float32)
         out[63:126] = hand
 
-    if left_present and right_present:
-        # Rotate inter-wrist delta with the same small angle and scale jitter
+    if has_h0 and has_h1:
         dx, dy, dz = out[128], out[129], out[130]
         c, s = np.cos(angle), np.sin(angle)
-        out[128] = (c * dx - s * dy) * scale + float(rng.normal(0.0, 0.02))
+        out[128] = abs((c * dx - s * dy) * scale + float(rng.normal(0.0, 0.02)))
         out[129] = (s * dx + c * dy) * scale + float(rng.normal(0.0, 0.02))
         out[130] = dz * scale + float(rng.normal(0.0, 0.02))
 
-    # Optional horizontal mirror with left/right hand swap (30% chance)
-    if rng.random() < 0.30:
-        left_copy = out[:63].copy()
-        right_copy = out[63:126].copy()
-        left_copy[0::3] *= -1.0
-        right_copy[0::3] *= -1.0
-        out[:63] = right_copy
-        out[63:126] = left_copy
-        out[126], out[127] = out[127], out[126]
-        # Swapping left & right flips inter-wrist delta direction and X sign
-        out[128] = out[128]
-        out[129] = -out[129]
-        out[130] = -out[130]
+    # Horizontal mirror (50% chance) preserving canonical slot ordering
+    if rng.random() < 0.50:
+        if has_h0 and not has_h1:
+            out[0:63:3] *= -1.0
+        elif has_h0 and has_h1:
+            h0 = out[:63].copy()
+            h1 = out[63:126].copy()
+            h0[0::3] *= -1.0
+            h1[0::3] *= -1.0
+            out[:63] = h1
+            out[63:126] = h0
+            out[128] = abs(out[128])
+            out[129] = -out[129]
+            out[130] = -out[130]
 
     return out
 
@@ -114,14 +114,17 @@ def augment_dynamic_sequence(
             frame[129] = (s * dx + c * dy) * scale
             frame[130] = dz * scale
         if mirror:
-            lc = frame[:63].copy()
-            rc = frame[63:126].copy()
-            lc[0::3] *= -1.0
-            rc[0::3] *= -1.0
-            frame[:63], frame[63:126] = rc, lc
-            frame[126], frame[127] = frame[127], frame[126]
-            frame[129] *= -1.0
-            frame[130] *= -1.0
+            if lp and not rp:
+                frame[0:63:3] *= -1.0
+            elif lp and rp:
+                lc = frame[:63].copy()
+                rc = frame[63:126].copy()
+                lc[0::3] *= -1.0
+                rc[0::3] *= -1.0
+                frame[:63], frame[63:126] = rc, lc
+                frame[128] = abs(frame[128])
+                frame[129] *= -1.0
+                frame[130] *= -1.0
 
     # Slight temporal speed jitter by linear resampling
     speed = float(rng.uniform(0.85, 1.15))

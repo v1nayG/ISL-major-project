@@ -1,9 +1,9 @@
-"""Hand tracking and 131-D wrist-relative, palm-scale feature extraction."""
+"""Hand tracking and canonical, handedness-free 131-D feature extraction."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -44,53 +44,81 @@ def extract_features_from_hands(
     left_landmarks: Optional[np.ndarray],
     right_landmarks: Optional[np.ndarray],
 ) -> np.ndarray:
-    """Build a 131-D float32 feature vector from optional left/right (21, 3) arrays.
+    """Build a canonical, handedness-free 131-D float32 feature vector.
+
+    Rules (eliminates MediaPipe Left/Right flip bugs):
+        - If 1 hand is present (in either argument), always place it in slot 0 [0:63].
+        - If 2 hands are present, sort them left-to-right by wrist X coordinate.
 
     Layout:
-        [0:63]    Normalized left hand landmarks (zeros if missing)
-        [63:126]  Normalized right hand landmarks (zeros if missing)
-        [126]     Left hand present flag (1.0 or 0.0)
-        [127]     Right hand present flag (1.0 or 0.0)
-        [128:131] Normalized inter-wrist delta (right_wrist - left_wrist) / mean_palm_scale
+        [0:63]    Normalized hand 0 landmarks (single hand or leftmost hand)
+        [63:126]  Normalized hand 1 landmarks (rightmost hand, or zeros if 1 hand)
+        [126]     Hand 0 present flag (1.0 or 0.0)
+        [127]     Hand 1 present flag (1.0 or 0.0)
+        [128:131] Normalized inter-wrist delta (hand1_wrist - hand0_wrist) / mean_palm_scale
     """
-    vec = np.zeros(config.FEATURE_DIM, dtype=np.float32)
-    left_scale = 0.0
-    right_scale = 0.0
-
+    hands: List[np.ndarray] = []
     if left_landmarks is not None:
-        left_vec, left_scale = _normalize_single_hand(left_landmarks)
-        vec[: config.HAND_VEC_SIZE] = left_vec
-        vec[126] = 1.0
-
+        hands.append(np.asarray(left_landmarks, dtype=np.float32))
     if right_landmarks is not None:
-        right_vec, right_scale = _normalize_single_hand(right_landmarks)
-        vec[config.HAND_VEC_SIZE : config.BOTH_HANDS_SIZE] = right_vec
-        vec[127] = 1.0
+        hands.append(np.asarray(right_landmarks, dtype=np.float32))
 
-    if left_landmarks is not None and right_landmarks is not None:
-        mean_scale = max((left_scale + right_scale) * 0.5, 1e-5)
-        left_wrist = np.asarray(left_landmarks, dtype=np.float32)[0]
-        right_wrist = np.asarray(right_landmarks, dtype=np.float32)[0]
-        delta = (right_wrist - left_wrist) / mean_scale
-        # Clip extreme outliers for numerical stability
+    vec = np.zeros(config.FEATURE_DIM, dtype=np.float32)
+    if not hands:
+        return vec
+
+    if len(hands) == 2 and hands[1][0, 0] < hands[0][0, 0]:
+        hands[0], hands[1] = hands[1], hands[0]
+
+    vec0, scale0 = _normalize_single_hand(hands[0])
+    vec[: config.HAND_VEC_SIZE] = vec0
+    vec[126] = 1.0
+
+    if len(hands) == 2:
+        vec1, scale1 = _normalize_single_hand(hands[1])
+        vec[config.HAND_VEC_SIZE : config.BOTH_HANDS_SIZE] = vec1
+        vec[127] = 1.0
+        mean_scale = max((scale0 + scale1) * 0.5, 1e-5)
+        delta = (hands[1][0] - hands[0][0]) / mean_scale
         vec[128:131] = np.clip(delta, -10.0, 10.0)
 
     return vec
+
+
+def canonicalize_vector(vec: np.ndarray) -> np.ndarray:
+    """Convert an older Left/Right-slotted 131-D vector to canonical X-sorted layout."""
+    out = np.asarray(vec, dtype=np.float32).copy()
+    lp = out[126] > 0.5
+    rp = out[127] > 0.5
+
+    if not lp and rp:
+        out[:63] = out[63:126].copy()
+        out[63:126] = 0.0
+        out[126] = 1.0
+        out[127] = 0.0
+        out[128:131] = 0.0
+    elif lp and rp and out[128] < 0.0:
+        lc = out[:63].copy()
+        rc = out[63:126].copy()
+        out[:63] = rc
+        out[63:126] = lc
+        out[128:131] = -out[128:131]
+    return out
 
 
 @dataclass
 class FrameDetection:
     """Result of running hand tracking on a single BGR frame."""
 
-    features: Optional[np.ndarray]          # Shape (131,) or None if no hands detected
-    hand_count: int                         # 0, 1, or 2 currently detected (after carry-over)
-    raw_hand_count: int                     # Hands directly detected in this frame
+    features: Optional[np.ndarray]             # Shape (131,) or None if no hands detected
+    hand_count: int                            # 0, 1, or 2 currently detected (after carry-over)
+    raw_hand_count: int                        # Hands directly detected in this frame
     bbox: Optional[Tuple[int, int, int, int]]  # (x1, y1, x2, y2) covering detected hands
-    annotated: np.ndarray                   # Frame copy with landmarks drawn
+    annotated: np.ndarray                      # Frame copy with landmarks drawn
 
 
 class HandTracker:
-    """Wrapper around MediaPipe Hands returning normalized 131-D feature vectors."""
+    """Wrapper around MediaPipe Hands returning aspect-corrected, canonical 131-D vectors."""
 
     def __init__(
         self,
@@ -116,47 +144,36 @@ class HandTracker:
             min_tracking_confidence=min_tracking_confidence,
         )
         self._carryover_frames = carryover_frames
-        self._last_left: Optional[np.ndarray] = None
-        self._last_right: Optional[np.ndarray] = None
-        self._left_missing = 0
-        self._right_missing = 0
+        self._last_hands: List[np.ndarray] = []
+        self._missing_second = 0
 
     def reset_carryover(self) -> None:
-        self._last_left = None
-        self._last_right = None
-        self._left_missing = 0
-        self._right_missing = 0
+        self._last_hands = []
+        self._missing_second = 0
 
     def process(self, bgr_frame: np.ndarray, draw: bool = True) -> FrameDetection:
-        """Detect up to two hands in a mirrored BGR frame and extract 131-D features."""
+        """Detect up to two hands in a BGR frame and extract canonical 131-D features."""
         h, w = bgr_frame.shape[:2]
+        aspect = float(w) / max(float(h), 1.0)
         annotated = bgr_frame.copy() if draw else bgr_frame
 
         rgb = cv2.cvtColor(bgr_frame, cv2.COLOR_BGR2RGB)
         rgb.flags.writeable = False
         results = self._hands.process(rgb)
 
-        left_lms: Optional[np.ndarray] = None
-        right_lms: Optional[np.ndarray] = None
+        detected_hands: List[np.ndarray] = []
         xs, ys = [], []
         raw_count = 0
 
-        if results.multi_hand_landmarks and results.multi_handedness:
+        if results.multi_hand_landmarks:
             raw_count = len(results.multi_hand_landmarks)
-            unassigned = []
-            for hand_lms, handedness in zip(
-                results.multi_hand_landmarks, results.multi_handedness
-            ):
+            for hand_lms in results.multi_hand_landmarks[:2]:
+                # Convert to square aspect-corrected coordinates so 4:3, 16:9 & 1:1 match
                 coords = np.array(
-                    [[lm.x, lm.y, lm.z] for lm in hand_lms.landmark], dtype=np.float32
+                    [[lm.x * aspect, lm.y, lm.z * aspect] for lm in hand_lms.landmark],
+                    dtype=np.float32,
                 )
-                label = handedness.classification[0].label  # "Left" or "Right"
-                if label == "Left" and left_lms is None:
-                    left_lms = coords
-                elif label == "Right" and right_lms is None:
-                    right_lms = coords
-                else:
-                    unassigned.append(coords)
+                detected_hands.append(coords)
 
                 for lm in hand_lms.landmark:
                     xs.append(int(lm.x * w))
@@ -171,40 +188,35 @@ class HandTracker:
                         self._mp_styles.get_default_hand_connections_style(),
                     )
 
-            # Fallback if MediaPipe assigns duplicate handedness labels to two hands
-            for coords in unassigned:
-                if left_lms is None:
-                    left_lms = coords
-                elif right_lms is None:
-                    right_lms = coords
+        # Keep hands sorted left-to-right by wrist X
+        detected_hands.sort(key=lambda pts: float(pts[0, 0]))
 
-        # Short carry-over only when at least one hand is currently visible
-        # (prevents stale ghost hands when the user leaves the frame)
-        if raw_count > 0:
-            if left_lms is not None:
-                self._last_left = left_lms
-                self._left_missing = 0
-            elif self._last_left is not None and self._left_missing < self._carryover_frames:
-                left_lms = self._last_left
-                self._left_missing += 1
+        # Short carry-over if the 2nd hand briefly disappears during overlap
+        if raw_count == 2:
+            self._last_hands = [h_arr.copy() for h_arr in detected_hands]
+            self._missing_second = 0
+        elif raw_count == 1:
+            if len(self._last_hands) == 2 and self._missing_second < self._carryover_frames:
+                cur_x = float(detected_hands[0][0, 0])
+                d0 = abs(cur_x - float(self._last_hands[0][0, 0]))
+                d1 = abs(cur_x - float(self._last_hands[1][0, 0]))
+                other = self._last_hands[1] if d0 <= d1 else self._last_hands[0]
+                detected_hands.append(other)
+                detected_hands.sort(key=lambda pts: float(pts[0, 0]))
+                self._missing_second += 1
             else:
-                self._last_left = None
-
-            if right_lms is not None:
-                self._last_right = right_lms
-                self._right_missing = 0
-            elif self._last_right is not None and self._right_missing < self._carryover_frames:
-                right_lms = self._last_right
-                self._right_missing += 1
-            else:
-                self._last_right = None
+                self._last_hands = [detected_hands[0].copy()]
+                self._missing_second = 0
         else:
             self.reset_carryover()
 
-        hand_count = int(left_lms is not None) + int(right_lms is not None)
-        features = (
-            extract_features_from_hands(left_lms, right_lms) if hand_count > 0 else None
-        )
+        hand_count = len(detected_hands)
+        if hand_count == 2:
+            features = extract_features_from_hands(detected_hands[0], detected_hands[1])
+        elif hand_count == 1:
+            features = extract_features_from_hands(detected_hands[0], None)
+        else:
+            features = None
 
         bbox: Optional[Tuple[int, int, int, int]] = None
         if xs and ys:

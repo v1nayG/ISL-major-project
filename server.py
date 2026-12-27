@@ -430,21 +430,36 @@ async def ws_recognize(websocket: WebSocket) -> None:
                 seq_buf.push(det.features)
                 energy = seq_buf.motion_energy() if seq_buf.is_full() else 0.0
                 if d_model is not None and d_smoother is not None and seq_buf.is_full() and energy >= config.MOTION_THRESHOLD:
-                    if s_smoother:
-                        s_smoother.reset()
-                    probs = d_model(seq_buf.as_array()[None, :, :], training=False).numpy()[0]
-                    res = d_smoother.update(probs, now)
-                    top_k = _format_top(res.top_k)
-                    progress = res.progress
-                    label = res.label
-                    confidence = res.confidence
-                    localized_label = translate_sign(res.label, lang=output_lang) if res.label else None
-                    status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Detecting motion..."
-                    if res.committed:
-                        committed_raw = res.committed
-                        committed_translated = translate_sign(res.committed, lang=output_lang)
-                        committed_is_word = True
-                        seq_buf.reset()
+                    probs_d = d_model(seq_buf.as_array()[None, :, :], training=False).numpy()[0]
+                    if float(np.max(probs_d)) >= max(0.75, conf_th):
+                        if s_smoother:
+                            s_smoother.reset()
+                        res = d_smoother.update(probs_d, now)
+                        top_k = _format_top(res.top_k)
+                        progress = res.progress
+                        label = res.label
+                        confidence = res.confidence
+                        localized_label = translate_sign(res.label, lang=output_lang) if res.label else None
+                        status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Detecting motion..."
+                        if res.committed:
+                            committed_raw = res.committed
+                            committed_translated = translate_sign(res.committed, lang=output_lang)
+                            committed_is_word = True
+                            seq_buf.reset()
+                    elif s_model is not None and s_smoother is not None:
+                        d_smoother.reset()
+                        probs = s_model(det.features.reshape(1, -1), training=False).numpy()[0]
+                        res = s_smoother.update(probs, now)
+                        top_k = _format_top(res.top_k)
+                        progress = res.progress
+                        label = res.label
+                        confidence = res.confidence
+                        localized_label = translate_sign(res.label, lang=output_lang) if res.label else None
+                        status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Uncertain"
+                        if res.committed:
+                            committed_raw = res.committed
+                            committed_translated = translate_sign(res.committed, lang=output_lang)
+                            committed_is_word = len(committed_translated) > 1
                 elif s_model is not None and s_smoother is not None:
                     if d_smoother:
                         d_smoother.reset()

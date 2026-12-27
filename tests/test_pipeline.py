@@ -62,6 +62,23 @@ def test_position_and_scale_invariance():
     assert np.allclose(base, transformed, atol=1e-4)
 
 
+def test_canonical_handedness_invariance():
+    # Single hand in either argument yields the exact same vector (slot 0)
+    h = _make_hand(7)
+    assert np.allclose(
+        extract_features_from_hands(h, None),
+        extract_features_from_hands(None, h),
+    )
+
+    # Two hands in either order yield the exact same X-sorted vector
+    h_left = _make_hand(8)
+    h_right = _make_hand(9) + np.array([0.4, 0.0, 0.0], dtype=np.float32)
+    assert np.allclose(
+        extract_features_from_hands(h_left, h_right),
+        extract_features_from_hands(h_right, h_left),
+    )
+
+
 def test_smoother_threshold_and_dwell_commit():
     labels = ["A", "B", "C"]
     smoother = PredictionSmoother(
