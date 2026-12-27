@@ -73,3 +73,21 @@ body {
 .sb-marquee-wrap:hover .sb-marquee-track {
   animation-play-state: paused;
 }
+
+@keyframes sb-wave {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.sb-wave-bar {
+  width: 2.5px;
+  height: 14px;
+  border-radius: 9999px;
+  background-color: currentColor;
+  transform-origin: center;
+  animation: sb-wave 0.75s ease-in-out infinite;
+}

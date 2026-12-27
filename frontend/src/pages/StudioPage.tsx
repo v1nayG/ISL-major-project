@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowRight,
+  ArrowUpRight,
   Camera,
   Check,
   ChevronDown,
   Copy,
   Delete,
-  Play,
   RotateCcw,
+  SlidersHorizontal,
   Space,
   Square,
   Volume2,
@@ -19,8 +21,8 @@ import {
 } from '../lib/api';
 import type { DatasetItem, EvaluationItem, OverviewData } from '../types';
 import type { StudioTab } from '../components/layout/SiteHeader';
-import { Badge } from '../components/ui/badge';
-import { EmptyState } from '../components/ui/empty-state';
+import { DatasetView } from '../components/studio/DatasetView';
+import { EvaluationView } from '../components/studio/EvaluationView';
 
 interface StudioPageProps {
   overview: OverviewData | null;
@@ -34,25 +36,45 @@ interface TopPrediction {
   prob: number;
 }
 
-const QUICK_SIGNS = [
-  { raw: 'HELLO', label: 'Hello' },
-  { raw: 'THANK_YOU', label: 'Thank you' },
-  { raw: 'GOOD_MORNING', label: 'Good morning' },
-  { raw: 'HOW_ARE_YOU', label: 'How are you' },
-  { raw: 'HELP', label: 'Help' },
-  { raw: 'WATER', label: 'Water' },
+const DEFAULT_WORDS = [
+  'HELLO',
+  'THANK_YOU',
+  'GOOD_MORNING',
+  'GOOD_AFTERNOON',
+  'GOOD_EVENING',
+  'GOOD_NIGHT',
+  'HOW_ARE_YOU',
+  'ALRIGHT',
+  'PLEASED',
+  'HELP',
+  'WATER',
+  'PLEASE',
+  'SORRY',
 ];
 
+function WaveformIcon() {
+  return (
+    <span className="inline-flex h-4 items-center gap-[2.5px]" aria-hidden="true">
+      <span className="sb-wave-bar" style={{ animationDelay: '0ms' }} />
+      <span className="sb-wave-bar" style={{ animationDelay: '160ms' }} />
+      <span className="sb-wave-bar" style={{ animationDelay: '320ms' }} />
+    </span>
+  );
+}
+
 /**
- * Calm, spacious SignBridge Studio matching the shadcnspace + affectUI Clean visual system:
- * - Left: 4:3 Camera Stage + attached Live Translated Voice Output card
- * - Right: Clean 2-card Inspector (Language & Mode, Recognition & Sign Composer + collapsible Tuning)
+ * Main Studio Page elevated to match the exact shadcnspace hero-01 + feature-01 design system:
+ * - Subtle sky-to-amber blur wash behind the editorial `Live studio` header
+ * - Inline language pair & auto-speak toolbar right at eye level
+ * - Cinema-framed 4:3 Camera Stage (`rounded-[24px]` outer mat + `rounded-[16px]` viewport)
+ * - Right `feature-01` neutral mat holding hero Translated Voice Output, Confidence bars & Sign Pad
  */
 export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps) {
   const [signLang, setSignLang] = useState<string>('isl');
   const [outputLang, setOutputLang] = useState<string>('hi');
   const [mode, setMode] = useState<string>('auto');
   const [autoSpeak, setAutoSpeak] = useState<boolean>(true);
+  const [showTuning, setShowTuning] = useState<boolean>(false);
   const [confTh, setConfTh] = useState<number>(overview?.conf_threshold ?? 0.75);
   const [dwellS, setDwellS] = useState<number>(overview?.dwell_seconds ?? 0.8);
   const [voiceRate, setVoiceRate] = useState<number>(1.0);
@@ -61,6 +83,7 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
   const [translatedText, setTranslatedText] = useState<string>('');
   const [customSignInput, setCustomSignInput] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
+  const [speaking, setSpeaking] = useState<boolean>(false);
 
   const [camRunning, setCamRunning] = useState<boolean>(false);
   const [camError, setCamError] = useState<string | null>(null);
@@ -108,27 +131,41 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
     };
   }, [canonicalText, outputLang]);
 
-  const commitToken = useCallback(async (rawToken: string, isWord = true) => {
-    const cleaned = rawToken.trim();
+  const playVoice = useCallback(async (text: string, lang: string, rate: number) => {
+    const cleaned = text.trim();
     if (!cleaned) return;
-
-    setCanonicalText((prev) => {
-      if (isWord) {
-        const word = cleaned.replace(/_/g, ' ');
-        const needsSpace = prev.length > 0 && !prev.endsWith(' ');
-        return `${prev}${needsSpace ? ' ' : ''}${word} `;
-      }
-      return `${prev}${cleaned}`;
-    });
-
-    const cfg = cfgRef.current;
-    if (cfg.autoSpeak) {
-      const res = await translateText(cleaned, cfg.outputLang, true);
-      if (res.translated) {
-        await speakText(res.translated, cfg.outputLang, cfg.voiceRate);
-      }
+    setSpeaking(true);
+    try {
+      await speakText(cleaned, lang, rate);
+    } finally {
+      setTimeout(() => setSpeaking(false), 650);
     }
   }, []);
+
+  const commitToken = useCallback(
+    async (rawToken: string, isWord = true) => {
+      const cleaned = rawToken.trim();
+      if (!cleaned) return;
+
+      setCanonicalText((prev) => {
+        if (isWord) {
+          const word = cleaned.replace(/_/g, ' ');
+          const needsSpace = prev.length > 0 && !prev.endsWith(' ');
+          return `${prev}${needsSpace ? ' ' : ''}${word} `;
+        }
+        return `${prev}${cleaned}`;
+      });
+
+      const cfg = cfgRef.current;
+      if (cfg.autoSpeak) {
+        const res = await translateText(cleaned, cfg.outputLang, true);
+        if (res.translated) {
+          await playVoice(res.translated, cfg.outputLang, cfg.voiceRate);
+        }
+      }
+    },
+    [playVoice],
+  );
 
   const stopCamera = useCallback(() => {
     if (timerRef.current !== null) {
@@ -172,7 +209,7 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
         try {
           const data = JSON.parse(ev.data);
           if (data.ml_available === false) {
-            setLiveStatus(data.status || 'Camera preview (ML backend offline)');
+            setLiveStatus(data.status || 'Camera preview active');
             return;
           }
           setHandCount(data.hand_count ?? 0);
@@ -243,7 +280,7 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
   const handleSpeakSentence = async () => {
     const textToSpeak = translatedText.trim() || canonicalText.trim();
     if (textToSpeak) {
-      await speakText(textToSpeak, outputLang, voiceRate);
+      await playVoice(textToSpeak, outputLang, voiceRate);
     }
   };
 
@@ -295,8 +332,16 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
     modeOptions.push({ value: 'dynamic', label: 'Words' });
   }
 
+  const quickWords =
+    curSpec?.has_dynamic && overview?.dynamic_words?.length
+      ? Array.from(new Set([...overview.dynamic_words, 'HELP', 'WATER', 'PLEASE', 'SORRY']))
+      : DEFAULT_WORDS;
+
+  const currentVoiceName =
+    outputLanguages.find((l) => l.code === outputLang)?.name ?? outputLang;
+
   return (
-    <main className="mx-auto w-full max-w-6xl px-4 pt-2 pb-12 sm:px-6">
+    <main className="mx-auto w-full max-w-6xl px-4 pt-2 pb-14 sm:px-6">
       {/* Mobile tab switcher */}
       <div className="mb-5 grid grid-cols-3 rounded-full bg-neutral-100 p-1 md:hidden">
         {(
@@ -310,7 +355,7 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
             key={val}
             type="button"
             onClick={() => onTabChange(val)}
-            className={`rounded-full py-1.5 text-xs font-medium ${
+            className={`cursor-pointer rounded-full py-1.5 text-xs font-medium transition ${
               activeTab === val ? 'bg-white text-[#030712] shadow-xs' : 'text-neutral-500'
             }`}
           >
@@ -321,148 +366,41 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
 
       {/* ── LIVE STUDIO TAB ──────────────────────────────────────────────── */}
       {activeTab === 'live' && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.45fr_1fr] lg:items-start">
-          {/* Left Column: Camera Stage + Translated Voice Output */}
-          <div className="space-y-4">
-            <div className="overflow-hidden rounded-2xl border border-neutral-200 bg-white">
-              <div className="flex h-14 items-center justify-between border-b border-neutral-200 px-5">
-                <div className="flex items-center gap-2.5">
-                  <span className="text-sm font-semibold text-[#030712]">Camera Stage</span>
-                  <Badge
-                    tone={camRunning ? 'success' : 'neutral'}
-                    size="sm"
-                    dot={!camRunning}
-                    live={camRunning}
-                  >
-                    {camRunning ? 'Live' : 'Idle'}
-                  </Badge>
-                </div>
-
+        <div className="space-y-6">
+          {/* Editorial Header Row + Inline Language Pair Bar */}
+          <section className="relative pt-2 before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:-z-10 before:h-40 before:rounded-full before:bg-gradient-to-r before:from-sky-100/75 before:via-white before:to-amber-100/75 before:blur-3xl">
+            <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
+              <div>
                 <div className="flex items-center gap-3">
-                  <span className="font-mono-tabular hidden text-xs text-neutral-500 sm:inline">
-                    {fps > 0 ? `${fps.toFixed(1)} FPS` : '— FPS'} · {handCount} hands
+                  <h1 className="text-4xl font-medium tracking-[-0.025em] text-[#030712] sm:text-5xl">
+                    Live <span className="font-serif-italic">studio</span>
+                  </h1>
+                  <span
+                    className={`mt-1 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+                      camRunning
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : 'border-neutral-200 bg-white text-neutral-500'
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        camRunning ? 'animate-pulse bg-emerald-500' : 'bg-neutral-400'
+                      }`}
+                    />
+                    {camRunning ? 'Live' : 'Ready'}
                   </span>
-                  {camRunning ? (
-                    <button
-                      type="button"
-                      onClick={stopCamera}
-                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-red-50 px-3.5 text-xs font-medium text-red-700 transition hover:bg-red-100"
-                    >
-                      <Square className="h-3 w-3" />
-                      <span>Stop</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={startCamera}
-                      className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-[#030712] px-3.5 text-xs font-medium text-white transition hover:bg-neutral-800"
-                    >
-                      <Play className="h-3 w-3" />
-                      <span>Start Camera</span>
-                    </button>
-                  )}
                 </div>
+                <p className="mt-2 max-w-xl text-sm text-neutral-500 sm:text-base">
+                  Show letters or word gestures to your camera, or tap any sign below to
+                  translate and speak instantly.
+                </p>
               </div>
 
-              <div className="relative aspect-[4/3] w-full bg-neutral-50">
-                {camRunning ? (
-                  <>
-                    <video
-                      ref={videoRef}
-                      muted
-                      playsInline
-                      className="h-full w-full -scale-x-100 object-cover"
-                    />
-                    <canvas ref={canvasRef} className="hidden" />
-                    <div className="absolute right-4 bottom-4 left-4 flex items-center justify-between gap-2 rounded-full border border-neutral-200/80 bg-white/95 px-4 py-2 backdrop-blur-sm">
-                      <span className="truncate text-xs font-medium text-[#030712]">
-                        {liveStatus}
-                      </span>
-                      <span className="font-mono-tabular shrink-0 text-xs text-neutral-500">
-                        {Math.round(progress * 100)}% dwell
-                      </span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center p-8">
-                    <EmptyState
-                      bare
-                      icon={<Camera className="h-4 w-4" />}
-                      title={camError ? 'Camera access unavailable' : 'Camera inactive'}
-                      text={
-                        camError ||
-                        'Start your webcam for live sign recognition, or test phrase translation & voice on the right.'
-                      }
-                      action={
-                        <button
-                          type="button"
-                          onClick={startCamera}
-                          className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-neutral-200 bg-white px-4 text-xs font-medium text-[#030712] shadow-2xs transition hover:bg-neutral-50"
-                        >
-                          <Camera className="h-3.5 w-3.5" />
-                          <span>Start Camera</span>
-                        </button>
-                      }
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Translated Voice Output Card directly below webcam */}
-            <div className="flex flex-col justify-between gap-4 rounded-2xl border border-neutral-200 bg-white p-5 sm:flex-row sm:items-center">
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-medium text-neutral-400">
-                  Translated output ·{' '}
-                  {outputLanguages.find((l) => l.code === outputLang)?.name ?? outputLang}
-                </div>
-                <div className="mt-1 text-2xl font-semibold tracking-tight text-[#030712] break-words">
-                  {translatedText || (
-                    <span className="text-base font-normal text-neutral-400">
-                      Recognized signs translate and speak here...
-                    </span>
-                  )}
-                </div>
-                {canonicalText.trim() && (
-                  <div className="font-mono-tabular mt-1 text-xs text-neutral-400">
-                    Signs: {canonicalText.trim()}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  disabled={!translatedText && !canonicalText}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3.5 text-xs font-medium text-neutral-700 transition hover:bg-neutral-50 disabled:opacity-40"
-                >
-                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                  <span>{copied ? 'Copied' : 'Copy'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSpeakSentence}
-                  disabled={!translatedText && !canonicalText}
-                  className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[#030712] px-4 text-xs font-medium text-white transition hover:bg-neutral-800 disabled:opacity-40"
-                >
-                  <Volume2 className="h-3.5 w-3.5" />
-                  <span>Speak</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Right Column: Clean 2-Card Inspector */}
-          <div className="space-y-4">
-            {/* Card 1: Language & Mode */}
-            <div className="rounded-2xl border border-neutral-200 bg-white p-5">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-neutral-500">
-                    Sign Language
-                  </label>
+              {/* Clean inline Sign -> Voice pill selector bar */}
+              <div className="flex flex-wrap items-center gap-2 rounded-full border border-neutral-200/90 bg-white p-1.5 shadow-2xs">
+                <div className="relative inline-flex items-center">
                   <select
+                    aria-label="Sign Language"
                     value={signLang}
                     onChange={(e) => {
                       const next = e.target.value;
@@ -473,7 +411,7 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                         setMode(spec.has_dynamic ? 'auto' : 'static');
                       }
                     }}
-                    className="h-9 w-full rounded-lg border border-neutral-200 bg-neutral-50/70 px-3 text-sm font-medium text-[#030712] outline-none focus:border-[#030712]"
+                    className="h-9 cursor-pointer appearance-none rounded-full bg-neutral-100 py-0 pr-8 pl-3.5 text-xs font-semibold leading-none text-[#030712] outline-none transition hover:bg-neutral-200/70"
                   >
                     {signLanguages.map((s) => (
                       <option key={s.key} value={s.key}>
@@ -481,16 +419,17 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                       </option>
                     ))}
                   </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-neutral-500" />
                 </div>
 
-                <div>
-                  <label className="mb-1.5 block text-xs font-medium text-neutral-500">
-                    Voice Language
-                  </label>
+                <ArrowRight className="h-3.5 w-3.5 text-neutral-400" />
+
+                <div className="relative inline-flex items-center">
                   <select
+                    aria-label="Voice Language"
                     value={outputLang}
                     onChange={(e) => setOutputLang(e.target.value)}
-                    className="h-9 w-full rounded-lg border border-neutral-200 bg-neutral-50/70 px-3 text-sm font-medium text-[#030712] outline-none focus:border-[#030712]"
+                    className="h-9 cursor-pointer appearance-none rounded-full bg-neutral-100 py-0 pr-8 pl-3.5 text-xs font-semibold leading-none text-[#030712] outline-none transition hover:bg-neutral-200/70"
                   >
                     {outputLanguages.map((l) => (
                       <option key={l.code} value={l.code}>
@@ -498,19 +437,126 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                       </option>
                     ))}
                   </select>
+                  <ChevronDown className="pointer-events-none absolute right-2.5 h-3.5 w-3.5 text-neutral-500" />
                 </div>
+
+                <div className="mx-0.5 hidden h-5 w-px bg-neutral-200 sm:block" />
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoSpeak}
+                  onClick={() => setAutoSpeak((v) => !v)}
+                  className={`inline-flex h-9 cursor-pointer items-center gap-2 rounded-full px-3.5 text-xs font-medium transition ${
+                    autoSpeak
+                      ? 'bg-[#030712] text-white'
+                      : 'bg-white text-neutral-600 hover:bg-neutral-100'
+                  }`}
+                >
+                  <Volume2 className="h-3.5 w-3.5" />
+                  <span>Auto-Speak</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Main 2-Column Focal Stage */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.52fr_1fr] lg:items-start">
+            {/* LEFT: Cinema-Framed Camera Stage */}
+            <div className="rounded-[26px] border border-neutral-200/80 bg-neutral-100/70 p-2.5 sm:p-3">
+              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[18px] bg-white">
+                {camRunning ? (
+                  <>
+                    <video
+                      ref={videoRef}
+                      muted
+                      playsInline
+                      className="h-full w-full -scale-x-100 object-cover"
+                    />
+                    <canvas ref={canvasRef} className="hidden" />
+
+                    {/* Floating frosted top telemetry bar */}
+                    <div className="absolute top-3.5 right-3.5 left-3.5 flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 rounded-full border border-white/40 bg-white/85 px-3 py-1.5 font-mono-tabular text-[11px] font-medium text-[#030712] shadow-sm backdrop-blur-md">
+                        <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                        {fps > 0 ? `${fps.toFixed(1)} FPS` : 'Live'} · {handCount} hands
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={stopCamera}
+                        className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full bg-[#030712]/85 px-3.5 text-xs font-medium text-white shadow-sm backdrop-blur-md transition hover:bg-red-600"
+                      >
+                        <Square className="h-2.5 w-2.5 fill-current" />
+                        <span>Stop</span>
+                      </button>
+                    </div>
+
+                    {/* Floating frosted bottom detection pill */}
+                    <div className="absolute right-3.5 bottom-3.5 left-3.5 flex items-center justify-between gap-3 rounded-2xl border border-white/50 bg-white/90 px-4 py-2.5 shadow-sm backdrop-blur-md">
+                      <span className="truncate text-sm font-medium text-[#030712]">
+                        {liveStatus}
+                      </span>
+                      <div className="flex shrink-0 items-center gap-2.5">
+                        <div className="h-1.5 w-20 overflow-hidden rounded-full bg-neutral-200">
+                          <div
+                            className="h-full rounded-full bg-[#030712] transition-all duration-75"
+                            style={{ width: `${Math.round(progress * 100)}%` }}
+                          />
+                        </div>
+                        <span className="font-mono-tabular w-9 text-right text-xs font-medium text-neutral-600">
+                          {Math.round(progress * 100)}%
+                        </span>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="relative flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-white via-sky-50/35 to-amber-50/35 p-8 text-center">
+                    <span className="mb-5 inline-flex h-14 w-14 items-center justify-center rounded-full border border-neutral-200 bg-white text-[#030712] shadow-2xs">
+                      <Camera className="h-6 w-6" strokeWidth={1.6} />
+                    </span>
+
+                    <h2 className="text-xl font-medium tracking-tight text-[#030712]">
+                      {camError ? 'Camera access needed' : 'Ready when you are'}
+                    </h2>
+                    <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-neutral-500">
+                      {camError ||
+                        'Start your webcam to recognize live hand signs, or tap any sign word on the right to preview voice translation.'}
+                    </p>
+
+                    <button
+                      type="button"
+                      onClick={startCamera}
+                      className="group relative mt-6 inline-flex h-11 cursor-pointer items-center overflow-hidden rounded-full bg-[#030712] p-1 ps-6 pe-13 text-sm font-medium text-white transition-all duration-500 hover:ps-13 hover:pe-6"
+                    >
+                      <span className="relative z-10 whitespace-nowrap transition-all duration-500">
+                        Start Camera
+                      </span>
+                      <span className="absolute right-1 flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#030712] transition-all duration-500 group-hover:right-[calc(100%-40px)] group-hover:rotate-45">
+                        <ArrowUpRight className="h-4 w-4" />
+                      </span>
+                    </button>
+
+                    {overview && !overview.ml_available && (
+                      <p className="mt-4 font-mono-tabular text-[11px] text-neutral-400">
+                        Preview mode · Webcam displays live; install Python 3.10 requirements for ML inference
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-100 pt-4">
-                <div className="inline-flex rounded-full bg-neutral-100 p-1">
+              {/* Clean docked transport footer directly beneath the camera frame */}
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1.5 pb-0.5">
+                <div className="inline-flex rounded-full bg-white p-1 shadow-2xs">
                   {modeOptions.map((m) => (
                     <button
                       key={m.value}
                       type="button"
                       onClick={() => setMode(m.value)}
-                      className={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition ${
+                      className={`cursor-pointer rounded-full px-3.5 py-1 text-xs font-medium transition ${
                         mode === m.value
-                          ? 'bg-white text-[#030712] shadow-xs'
+                          ? 'bg-[#030712] text-white'
                           : 'text-neutral-500 hover:text-[#030712]'
                       }`}
                     >
@@ -519,71 +565,94 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                   ))}
                 </div>
 
-                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-neutral-600">
-                  <span>Auto-Speak</span>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono-tabular hidden text-xs text-neutral-500 sm:inline">
+                    {Math.round(confTh * 100)}% conf · {dwellS.toFixed(1)}s hold
+                  </span>
                   <button
                     type="button"
-                    role="switch"
-                    aria-checked={autoSpeak}
-                    onClick={() => setAutoSpeak((v) => !v)}
-                    className={`relative h-5 w-9 rounded-full transition-colors ${
-                      autoSpeak ? 'bg-[#030712]' : 'bg-neutral-300'
+                    onClick={() => setShowTuning((v) => !v)}
+                    className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition ${
+                      showTuning
+                        ? 'border-[#030712] bg-[#030712] text-white'
+                        : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
                     }`}
                   >
-                    <span
-                      className={`block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
-                        autoSpeak ? 'translate-x-4.5' : 'translate-x-0.5'
-                      }`}
-                    />
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    <span>Tuning</span>
                   </button>
-                </label>
-              </div>
-            </div>
-
-            {/* Card 2: Recognition, Sign Composer & Collapsible Tuning */}
-            <div className="rounded-2xl border border-neutral-200 bg-white p-5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-neutral-500">Live Recognition</span>
-                <span className="font-mono-tabular text-xs text-neutral-400">
-                  {Math.round(progress * 100)}% dwell
-                </span>
-              </div>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
-                <div
-                  className="h-full rounded-full bg-[#030712] transition-all duration-75"
-                  style={{ width: `${Math.round(progress * 100)}%` }}
-                />
+                </div>
               </div>
 
-              <div className="mt-3 space-y-1.5">
-                {[0, 1, 2].map((idx) => {
-                  const item = topK[idx];
-                  const pct = item ? Math.round(item.prob * 100) : 0;
-                  return (
-                    <div key={idx} className="flex items-center gap-2.5 text-xs">
-                      <span className="w-24 truncate font-medium text-neutral-700">
-                        {item ? item.localized : '—'}
-                      </span>
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-100">
-                        <div
-                          className="h-full rounded-full bg-blue-600"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      <span className="font-mono-tabular w-8 text-right text-neutral-500">
-                        {pct}%
+              {/* Expandable Tuning Drawer integrated cleanly under transport bar */}
+              {showTuning && (
+                <div className="mt-2.5 grid grid-cols-1 gap-3 rounded-[16px] bg-white p-4 sm:grid-cols-3">
+                  <label className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-neutral-500">Confidence</span>
+                      <span className="font-mono-tabular font-medium text-[#030712]">
+                        {Math.round(confTh * 100)}%
                       </span>
                     </div>
-                  );
-                })}
-              </div>
+                    <input
+                      type="range"
+                      min={0.4}
+                      max={0.95}
+                      step={0.05}
+                      value={confTh}
+                      onChange={(e) => setConfTh(parseFloat(e.target.value))}
+                      className="w-full accent-[#030712]"
+                    />
+                  </label>
 
-              {/* Quick Sign Test & Sentence Controls */}
-              <div className="mt-5 border-t border-neutral-100 pt-4">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="text-xs font-medium text-neutral-500">
-                    Quick Sign-to-Voice Test
+                  <label className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-neutral-500">Dwell Hold</span>
+                      <span className="font-mono-tabular font-medium text-[#030712]">
+                        {dwellS.toFixed(1)}s
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.3}
+                      max={1.5}
+                      step={0.1}
+                      value={dwellS}
+                      onChange={(e) => setDwellS(parseFloat(e.target.value))}
+                      className="w-full accent-[#030712]"
+                    />
+                  </label>
+
+                  <label className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-neutral-500">Voice Speed</span>
+                      <span className="font-mono-tabular font-medium text-[#030712]">
+                        {voiceRate.toFixed(2)}x
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.8}
+                      max={1.3}
+                      step={0.05}
+                      value={voiceRate}
+                      onChange={(e) => setVoiceRate(parseFloat(e.target.value))}
+                      className="w-full accent-[#030712]"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {/* RIGHT: Quiet feature-01 Mat — Hero Voice Output, Confidence, Sign Pad */}
+            <div className="space-y-3 rounded-[26px] border border-neutral-200/80 bg-neutral-100/70 p-2.5 sm:p-3">
+              {/* Card 1: Hero Translated Voice Output */}
+              <div className="rounded-[18px] bg-white p-5 sm:p-6">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-neutral-100 px-2.5 py-1 text-[11px] font-medium text-neutral-600">
+                    {currentVoiceName}
                   </span>
+
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
@@ -591,41 +660,140 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                       onClick={() =>
                         setCanonicalText((p) => (p && !p.endsWith(' ') ? `${p} ` : p))
                       }
-                      className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-neutral-200 px-2 text-[11px] font-medium text-neutral-600 hover:bg-neutral-50"
+                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-neutral-500 transition hover:bg-neutral-100 hover:text-[#030712]"
                     >
-                      <Space className="h-3 w-3" />
+                      <Space className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
                       title="Backspace"
                       onClick={() => setCanonicalText((p) => p.slice(0, -1))}
-                      className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-neutral-200 px-2 text-[11px] font-medium text-neutral-600 hover:bg-neutral-50"
+                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-neutral-500 transition hover:bg-neutral-100 hover:text-[#030712]"
                     >
-                      <Delete className="h-3 w-3" />
+                      <Delete className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
-                      title="Clear"
+                      title="Copy translation"
+                      disabled={!translatedText && !canonicalText}
+                      onClick={handleCopy}
+                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-neutral-500 transition hover:bg-neutral-100 hover:text-[#030712] disabled:opacity-35"
+                    >
+                      {copied ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      title="Clear sentence"
+                      disabled={!canonicalText}
                       onClick={() => {
                         setCanonicalText('');
                         setTranslatedText('');
                       }}
-                      className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-neutral-200 px-2 text-[11px] font-medium text-neutral-600 hover:bg-neutral-50"
+                      className="inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-neutral-500 transition hover:bg-neutral-100 hover:text-[#030712] disabled:opacity-35"
                     >
-                      <RotateCcw className="h-3 w-3" />
+                      <RotateCcw className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
 
+                <div className="mt-4 min-h-[88px]">
+                  {translatedText ? (
+                    <p className="text-3xl font-medium leading-snug tracking-tight text-[#030712] break-words">
+                      {translatedText}
+                    </p>
+                  ) : (
+                    <p className="text-lg font-normal leading-relaxed text-neutral-400">
+                      Recognized signs will appear translated here in {currentVoiceName}.
+                    </p>
+                  )}
+                </div>
+
+                {canonicalText.trim() && (
+                  <div className="mt-2 font-mono-tabular text-[11px] uppercase tracking-wider text-neutral-400 break-words">
+                    {canonicalText.trim()}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleSpeakSentence}
+                  disabled={!translatedText && !canonicalText}
+                  className="mt-5 flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[#030712] text-sm font-medium text-white transition hover:bg-neutral-800 disabled:cursor-default disabled:opacity-35"
+                >
+                  {speaking ? (
+                    <>
+                      <WaveformIcon />
+                      <span>Speaking...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Volume2 className="h-4 w-4" />
+                      <span>Speak Sentence</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {/* Card 2: Live Candidate Confidence */}
+              <div className="rounded-[18px] bg-white p-5">
+                <div className="mb-3 flex items-center justify-between">
+                  <span className="text-xs font-medium text-neutral-500">Top Candidates</span>
+                  <span className="font-mono-tabular text-[11px] text-neutral-400">
+                    {Math.round(progress * 100)}% dwell
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  {[0, 1, 2].map((idx) => {
+                    const item = topK[idx];
+                    const pct = item ? Math.round(item.prob * 100) : 0;
+                    const isTop = idx === 0 && pct > 0;
+                    return (
+                      <div key={idx} className="flex items-center gap-3 text-xs">
+                        <span
+                          className={`w-24 truncate ${
+                            isTop ? 'font-semibold text-[#030712]' : 'font-medium text-neutral-500'
+                          }`}
+                        >
+                          {item ? item.localized : '—'}
+                        </span>
+                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-100">
+                          <div
+                            className={`h-full rounded-full transition-all duration-100 ${
+                              isTop ? 'bg-[#030712]' : 'bg-neutral-300'
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="font-mono-tabular w-9 text-right text-neutral-500">
+                          {pct}%
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Card 3: Quick Sign Pad */}
+              <div className="rounded-[18px] bg-white p-5">
+                <div className="mb-2.5 flex items-center justify-between">
+                  <span className="text-xs font-medium text-neutral-500">Quick Sign Pad</span>
+                  <span className="text-[11px] text-neutral-400">Tap to translate &amp; speak</span>
+                </div>
+
                 <div className="flex flex-wrap gap-1.5">
-                  {QUICK_SIGNS.map((s) => (
+                  {quickWords.map((raw) => (
                     <button
-                      key={s.raw}
+                      key={raw}
                       type="button"
-                      onClick={() => commitToken(s.raw, true)}
-                      className="cursor-pointer rounded-full border border-neutral-200 bg-neutral-50 px-3 py-1 text-xs font-medium text-neutral-700 transition hover:border-neutral-400 hover:bg-white"
+                      onClick={() => commitToken(raw, true)}
+                      className="cursor-pointer rounded-full border border-neutral-200/90 bg-neutral-50/70 px-3 py-1 text-xs font-medium text-neutral-700 transition hover:border-[#030712] hover:bg-[#030712] hover:text-white"
                     >
-                      {s.label}
+                      {raw.replace(/_/g, ' ')}
                     </button>
                   ))}
                 </div>
@@ -638,238 +806,28 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') handleAddCustomSign();
                     }}
-                    placeholder="Type any word (e.g. WATER, PLEASE)..."
-                    className="h-9 flex-1 rounded-full border border-neutral-200 bg-neutral-50/70 px-3.5 text-xs text-[#030712] placeholder:text-neutral-400 outline-none focus:border-[#030712]"
+                    placeholder="Type a word or phrase..."
+                    className="h-9 flex-1 rounded-full border border-neutral-200 bg-neutral-50/60 px-3.5 text-xs text-[#030712] placeholder:text-neutral-400 outline-none focus:border-[#030712]"
                   />
                   <button
                     type="button"
                     onClick={handleAddCustomSign}
-                    className="h-9 cursor-pointer rounded-full border border-neutral-200 bg-white px-4 text-xs font-medium text-[#030712] hover:bg-neutral-50"
+                    className="h-9 cursor-pointer rounded-full bg-neutral-100 px-4 text-xs font-medium text-[#030712] transition hover:bg-neutral-200"
                   >
                     Add
                   </button>
                 </div>
               </div>
-
-              {/* Clean Collapsible Tuning */}
-              <details className="group mt-4 border-t border-neutral-100 pt-3">
-                <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-medium text-neutral-500 hover:text-[#030712]">
-                  <span>Detection &amp; Voice Tuning</span>
-                  <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-                </summary>
-                <div className="mt-3 space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-neutral-500">Confidence</span>
-                    <input
-                      type="range"
-                      min={0.4}
-                      max={0.95}
-                      step={0.05}
-                      value={confTh}
-                      onChange={(e) => setConfTh(parseFloat(e.target.value))}
-                      className="w-32 accent-[#030712]"
-                    />
-                    <span className="font-mono-tabular w-10 text-right font-medium text-[#030712]">
-                      {Math.round(confTh * 100)}%
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-neutral-500">Dwell Hold</span>
-                    <input
-                      type="range"
-                      min={0.3}
-                      max={1.5}
-                      step={0.1}
-                      value={dwellS}
-                      onChange={(e) => setDwellS(parseFloat(e.target.value))}
-                      className="w-32 accent-[#030712]"
-                    />
-                    <span className="font-mono-tabular w-10 text-right font-medium text-[#030712]">
-                      {dwellS.toFixed(1)}s
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-neutral-500">Voice Speed</span>
-                    <input
-                      type="range"
-                      min={0.8}
-                      max={1.3}
-                      step={0.05}
-                      value={voiceRate}
-                      onChange={(e) => setVoiceRate(parseFloat(e.target.value))}
-                      className="w-32 accent-[#030712]"
-                    />
-                    <span className="font-mono-tabular w-10 text-right font-medium text-[#030712]">
-                      {voiceRate.toFixed(2)}x
-                    </span>
-                  </div>
-                </div>
-              </details>
             </div>
           </div>
         </div>
       )}
 
       {/* ── EVALUATION TAB ───────────────────────────────────────────────── */}
-      {activeTab === 'evaluation' && (
-        <div className="space-y-6">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-[#030712]">
-              Model Evaluation
-            </h1>
-            <p className="mt-1 text-sm text-neutral-500">
-              Saved accuracy metrics, latency benchmarks, training curves, and confusion
-              matrices across all trained models.
-            </p>
-          </div>
-
-          <div className="space-y-5">
-            {evaluations.map((ev) => (
-              <div
-                key={ev.id}
-                className="rounded-2xl border border-neutral-200 bg-white p-6"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
-                  <div>
-                    <div className="font-mono-tabular text-xs uppercase tracking-wider text-neutral-400">
-                      {ev.kind_label}
-                    </div>
-                    <h2 className="mt-0.5 text-lg font-semibold text-[#030712]">
-                      {ev.sign_lang_name}
-                    </h2>
-                  </div>
-                  <Badge tone="success" size="md">
-                    {(ev.test_accuracy * 100).toFixed(2)}% Accuracy
-                  </Badge>
-                </div>
-
-                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-xl bg-neutral-50 p-3.5">
-                    <div className="text-xs text-neutral-500">Test Accuracy</div>
-                    <div className="font-mono-tabular mt-1 text-xl font-semibold text-[#030712]">
-                      {(ev.test_accuracy * 100).toFixed(2)}%
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-neutral-50 p-3.5">
-                    <div className="text-xs text-neutral-500">Classes</div>
-                    <div className="font-mono-tabular mt-1 text-xl font-semibold text-[#030712]">
-                      {ev.num_classes}
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-neutral-50 p-3.5">
-                    <div className="text-xs text-neutral-500">Test Samples</div>
-                    <div className="font-mono-tabular mt-1 text-xl font-semibold text-[#030712]">
-                      {ev.test_samples}
-                    </div>
-                  </div>
-                  <div className="rounded-xl bg-neutral-50 p-3.5">
-                    <div className="text-xs text-neutral-500">Mean Latency</div>
-                    <div className="font-mono-tabular mt-1 text-xl font-semibold text-[#030712]">
-                      {ev.mean_inference_ms != null ? `${ev.mean_inference_ms.toFixed(2)} ms` : '—'}
-                    </div>
-                  </div>
-                </div>
-
-                {(ev.curves_url || ev.confusion_url) && (
-                  <div className="mt-5 grid grid-cols-1 items-start gap-4 md:grid-cols-2">
-                    {ev.curves_url && (
-                      <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white p-2">
-                        <img
-                          src={ev.curves_url}
-                          alt={`${ev.short} training curves`}
-                          className="w-full rounded-lg object-contain"
-                        />
-                        <div className="mt-1.5 text-center text-xs text-neutral-500">
-                          Training Curves
-                        </div>
-                      </div>
-                    )}
-                    {ev.confusion_url && (
-                      <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white p-2">
-                        <img
-                          src={ev.confusion_url}
-                          alt={`${ev.short} confusion matrix`}
-                          className="w-full rounded-lg object-contain"
-                        />
-                        <div className="mt-1.5 text-center text-xs text-neutral-500">
-                          Confusion Matrix
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {activeTab === 'evaluation' && <EvaluationView evaluations={evaluations} />}
 
       {/* ── DATASET TAB ──────────────────────────────────────────────────── */}
-      {activeTab === 'dataset' && (
-        <div className="space-y-6">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight text-[#030712]">
-              Dataset Distribution
-            </h1>
-            <p className="mt-1 text-sm text-neutral-500">
-              Per-class sample counts across static and dynamic sign vocabularies.
-            </p>
-          </div>
-
-          <div className="space-y-5">
-            {datasets.map((ds) => {
-              const maxCount = Math.max(...ds.counts.map((c) => c.count), 1);
-              return (
-                <div
-                  key={ds.id}
-                  className="rounded-2xl border border-neutral-200 bg-white p-6"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4">
-                    <div>
-                      <div className="font-mono-tabular text-xs uppercase tracking-wider text-neutral-400">
-                        {ds.source === 'local_npy' ? 'Local .npy recordings' : 'Evaluated test split'}
-                      </div>
-                      <h2 className="mt-0.5 text-lg font-semibold text-[#030712]">
-                        {ds.title}
-                      </h2>
-                    </div>
-                    <div className="flex gap-2">
-                      <Badge tone="neutral" size="md">
-                        {ds.num_classes} classes
-                      </Badge>
-                      <Badge tone="info" size="md">
-                        {ds.total_samples} samples
-                      </Badge>
-                    </div>
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                    {ds.counts.map((item) => (
-                      <div
-                        key={item.label}
-                        className="flex items-center gap-2.5 rounded-lg bg-neutral-50 px-3 py-2"
-                      >
-                        <span className="w-24 truncate font-mono-tabular text-xs font-medium text-[#030712]">
-                          {item.label}
-                        </span>
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-neutral-200">
-                          <div
-                            className="h-full rounded-full bg-[#030712]"
-                            style={{ width: `${Math.round((item.count / maxCount) * 100)}%` }}
-                          />
-                        </div>
-                        <span className="font-mono-tabular w-8 text-right text-xs text-neutral-500">
-                          {item.count}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+      {activeTab === 'dataset' && <DatasetView datasets={datasets} />}
     </main>
   );
 }

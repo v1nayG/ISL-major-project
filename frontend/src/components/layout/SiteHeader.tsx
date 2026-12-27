@@ -83,11 +83,15 @@ export function SiteHeader({
   }, []);
 
   return (
-    <header className="sticky top-0 z-50 flex h-20 w-full items-center justify-center px-4">
+    <header
+      className={`sticky top-0 z-50 flex h-20 w-full items-center justify-center px-4 transition-colors duration-300 ${
+        sticky ? 'bg-white/95 backdrop-blur-md' : 'bg-transparent'
+      }`}
+    >
       <div
-        className={`flex h-fit w-full max-w-6xl items-center justify-between gap-4 transition-all duration-500 ${
+        className={`flex h-fit w-full max-w-6xl items-center justify-between gap-4 transition-all duration-300 ${
           sticky
-            ? 'rounded-full border border-neutral-200/80 bg-white/85 px-3 py-2 shadow-lg shadow-black/[0.04] backdrop-blur-lg'
+            ? 'rounded-full border border-neutral-200 bg-white px-3 py-2 shadow-md shadow-black/[0.04]'
             : 'border border-transparent bg-transparent py-2'
         }`}
       >
