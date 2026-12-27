@@ -527,12 +527,12 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                     <button
                       type="button"
                       onClick={startCamera}
-                      className="group relative mt-6 inline-flex h-11 cursor-pointer items-center overflow-hidden rounded-full bg-[#030712] p-1 ps-6 pe-13 text-sm font-medium text-white transition-all duration-500 hover:ps-13 hover:pe-6"
+                      className="group relative mt-6 inline-flex h-11 cursor-pointer items-center overflow-hidden rounded-full bg-[#030712] p-1 ps-13 pe-6 text-sm font-medium text-white transition-all duration-500 hover:ps-6 hover:pe-13"
                     >
                       <span className="relative z-10 whitespace-nowrap transition-all duration-500">
                         Start Camera
                       </span>
-                      <span className="absolute right-1 flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#030712] transition-all duration-500 group-hover:right-[calc(100%-40px)] group-hover:rotate-45">
+                      <span className="absolute left-1 flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#030712] transition-all duration-500 group-hover:left-[calc(100%-40px)] group-hover:rotate-45">
                         <ArrowUpRight className="h-4 w-4" />
                       </span>
                     </button>

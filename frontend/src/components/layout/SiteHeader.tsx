@@ -29,7 +29,7 @@ export function BrandMark() {
   );
 }
 
-/** Signature pill CTA button from shadcnspace/blocks/hero-01 */
+/** Signature pill CTA button (arrow circle sweeps left to right on hover) */
 export function PillActionButton({
   label,
   onClick,
@@ -45,15 +45,15 @@ export function PillActionButton({
       type="button"
       onClick={onClick}
       className={`group relative inline-flex w-fit cursor-pointer items-center overflow-hidden rounded-full bg-[#030712] font-medium text-white transition-all duration-500 ${
-        isLg ? 'h-12 p-1 ps-6 pe-14 text-sm hover:ps-14 hover:pe-6' : 'h-10 p-1 ps-5 pe-12 text-sm hover:ps-12 hover:pe-5'
+        isLg ? 'h-12 p-1 ps-14 pe-6 text-sm hover:ps-6 hover:pe-14' : 'h-10 p-1 ps-12 pe-5 text-sm hover:ps-5 hover:pe-12'
       }`}
     >
       <span className="relative z-10 whitespace-nowrap transition-all duration-500">{label}</span>
       <span
-        className={`absolute right-1 flex items-center justify-center rounded-full bg-white text-[#030712] transition-all duration-500 group-hover:rotate-45 ${
+        className={`absolute left-1 flex items-center justify-center rounded-full bg-white text-[#030712] transition-all duration-500 group-hover:rotate-45 ${
           isLg
-            ? 'h-10 w-10 group-hover:right-[calc(100%-44px)]'
-            : 'h-8 w-8 group-hover:right-[calc(100%-36px)]'
+            ? 'h-10 w-10 group-hover:left-[calc(100%-44px)]'
+            : 'h-8 w-8 group-hover:left-[calc(100%-36px)]'
         }`}
       >
         <ArrowUpRight className="h-4 w-4" />
