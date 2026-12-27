@@ -55,10 +55,11 @@ All visual reference photos are stored locally in [`frontend/public/guides/isl/`
 | **Y** | **2** | [Y.jpg](frontend/public/guides/isl/Y.jpg) | One hand makes wide **L/thumb-index fork**; other **index points into the crook/base** | `Y` | 100% |
 | **Z** | **2** | [Z.jpg](frontend/public/guides/isl/Z.jpg) | One **flat hand upright** (side-on); other **flat hand horizontal**, tips touching lower side | `Z` | 100% |
 
-### 1–9 Digits (All Single-Hand)
+### 0–10 Digits (All Single-Hand except `10`)
 
 | Digit | Reference | Hand Shape | Hindi (`hi`) | Marathi (`mr`) | Kannada (`kn`) | Tamil (`ta`) | Telugu (`te`) | English (`en`) |
 | :---: | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **0** | [0.jpg](frontend/public/guides/isl/0.jpg) | **Closed O-ring** (1 hand, fingertips meeting thumb tip; geometric detector) | शून्य | शून्य | ಸೊನ್ನೆ | பூஜ்யம் | సున్నా | `0` |
 | **1** | [1.jpg](frontend/public/guides/isl/1.jpg) | Index finger straight up (palm facing camera) | एक | एक | ಒಂದು | ஒன்று | ఒకటి | `1` |
 | **2** | [2.jpg](frontend/public/guides/isl/2.jpg) | Index + middle fingers up in V (palm facing camera) | दो | दोन | ಎರಡು | இரண்டு | రెండు | `2` |
 | **3** | [3.jpg](frontend/public/guides/isl/3.jpg) | Index + middle + ring fingers up (palm facing camera) | तीन | तीन | ಮೂರು | மூன்று | మూడు | `3` |
@@ -68,6 +69,7 @@ All visual reference photos are stored locally in [`frontend/public/guides/isl/`
 | **7** | [7.jpg](frontend/public/guides/isl/7.jpg) | Sideways fist with **index curved like a hook** | सात | सात | ಏಳು | ஏழு | ఏడు | `7` |
 | **8** | [8.jpg](frontend/public/guides/isl/8.jpg) | Open palm matching `8.jpg` (thumb + middle + ring raised) | आठ | आठ | ಎಂಟು | எட்டு | ఎనిమిది | `8` |
 | **9** | [9.jpg](frontend/public/guides/isl/9.jpg) | Sideways fist with **thumb pointing down-left** | नौ | नऊ | ಒಂಬತ್ತು | ஒன்பது | తొమ్మిది | `9` |
+| **10** | [10.jpg](frontend/public/guides/isl/10.jpg) | **Both open palms up** (2 hands, 5+5 fingers; geometric detector) | दस | दहा | ಹತ್ತು | பத்து | పది | `10` |
 
 ---
 
@@ -79,26 +81,26 @@ Words mode now runs our **instant 21-point geometric detector** (`src/simple_ges
 | :---: | :--- | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: |
 | 1 | **`HELLO`** | 1 | Open palm (all 5 spread) | Thumb out wide | नमस्ते | नमस्कार | ನಮಸ್ಕಾರ | வணக்கம் | నమస్కారం |
 | 2 | **`THANK_YOU`** | 1 | Peace sign (`V`) | Index + middle up only | धन्यवाद | धन्यवाद | ಧನ್ಯವಾದಗಳು | நன்றி | ధన్యవాదాలు |
-| 3 | **`GOOD`** | 1 | **`L`-shape** | Thumb + index up (moved off thumbs-up) | अच्छा | चांगले | ಒಳ್ಳೆಯದು | நல்லது | మంచిది |
+| 3 | **`GOOD`** | 1 | **Thumbs UP** | Point thumb clearly up above knuckles | अच्छा | चांगले | ಒಳ್ಳೆಯದು | நல்லது | మంచిది |
 | 4 | **`BAD`** | 1 | **Thumbs DOWN** | Point thumb clearly down below knuckles | बुरा | वाईट | ಕೆಟ್ಟದು | கெட்டது | చెడ్డది |
-| 5 | **`OK`** | 1 | **Thumbs UP** | Point thumb clearly up above knuckles | ठीक है | ठीक आहे | ಸರಿ | சரி | సరే |
+| 5 | **`OK`** | 1 | **`L`-shape** | Thumb + index up (swapped with `GOOD`) | ठीक है | ठीक आहे | ಸರಿ | சரி | సరే |
 | 6 | **`ALRIGHT`** | 1 | **OK circle** | Thumb + index touching, other 3 up | ठीक है | ठीक आहे | ಸರಿ | சரி | సరే |
-| 6 | **`PLEASE`** | 1 | **1 finger up** | Index only, thumb tucked in | कृपया | कृपया | ದಯವಿಟ್ಟು | தயவுசெய்து | దయచేసి |
-| 7 | **`COME_HERE`** | 1 | **Beckoning wave** | **4 fingers fold & unfold together, thumb still** | यहाँ आइए | इथे या | ಇಲ್ಲಿ ಬನ್ನಿ | இங்கே வாருங்கள் | ఇక్కడికి రండి |
-| 8 | **`HELP`** | 1 | **ILY** | Thumb + index + pinky up | मदद | मदत | ಸಹಾಯ | உதவி | సహాయం |
-| 9 | **`WATER`** | 1 | **Call me / Shaka** | Thumb + pinky up | पानी | पाणी | ನೀರು | தண்ணீர் | నీరు |
-| 10 | **`FOOD`** | 1 | **3 fingers up** | Index + middle + ring up | खाना | जेवण | ಊಟ | உணவு | ఆహారం |
-| 11 | **`SORRY`** | 1 | **4 fingers up** | Thumb tucked across palm | माफ़ कीजिए | माफ करा | ಕ್ಷಮಿಸಿ | மன்னிக்கவும் | క్షమించండి |
-| 12 | **`HAPPY`** | 1 | **Rock-on** | Index + pinky up, thumb tucked | खुश | आनंदी | ಸಂತೋಷ | மகிழ்ச்சி | సంతోషం |
-| 13 | **`YES`** | 1 | **Pinky only** | Only pinky extended | हाँ | हो | ಹೌದು | ஆம் | అవును |
-| 14 | **`STOP`** | 1 | **Closed fist** | Keep fist **upright** (knuckles above wrist) | रुकिए | थांबा | ನಿಲ್ಲಿಸಿ | நிறுத்து | ఆపండి |
-| 15 | **`PLEASED`** | **2** | **Namaste (`\|\|`)** | Parallel vertical hands (`< 28°`), wrists & palms pressed close | मिलकर खुशी हुई | भेटून आनंद झाला | ಸಂತೋಷವಾಯಿತು | மகிழ்ச்சி | సంతోషం |
-| 16 | **`NO`** | **2** | **Both fists together** | Both upright closed fists close together | नहीं | नाही | ಇಲ್ಲ | இல்லை | కాదు |
-| 17 | **`WAIT`** | **2** | **Both Peace (`V`)** | Both hands showing 2 fingers | रुकिए | थांबा | ನಿರೀಕ್ಷಿಸಿ | காத்திருங்கள் | ఆగండి |
-| 18 | **`HOME`** | **2** | **Acute-angle Roof (`/\`)** | **Both hands tilted inward (`25°–125°` apex), fingertips touching above, wrists apart below** | घर | घर | ಮನೆ | வீடு | ఇల్లు |
+| 7 | **`PLEASE`** | 1 | **1 finger up** | Index only, thumb tucked in | कृपया | कृपया | ದಯವಿಟ್ಟು | தயவுசெய்து | దయచేసి |
+| 8 | **`COME_HERE`** | 1 | **Beckoning wave** | **4 fingers fold & unfold together, thumb still** | यहाँ आइए | इथे या | ಇಲ್ಲಿ ಬನ್ನಿ | இங்கே வாருங்கள் | ఇక్కడికి రండి |
+| 9 | **`HELP`** | 1 | **ILY** | Thumb + index + pinky up | मदद | मदत | ಸಹಾಯ | உதவி | సహాయం |
+| 10 | **`WATER`** | 1 | **Call me / Shaka** | Thumb + pinky up | पानी | पाणी | ನೀರು | தண்ணீர் | నీరు |
+| 11 | **`FOOD`** | 1 | **3 fingers up** | Index + middle + ring up | खाना | जेवण | ಊಟ | உணவு | ఆహారం |
+| 12 | **`SORRY`** | 1 | **4 fingers up** | Thumb tucked across palm | माफ़ कीजिए | माफ करा | ಕ್ಷಮಿಸಿ | மன்னிக்கவும் | క్షమించండి |
+| 13 | **`HAPPY`** | 1 | **Rock-on** | Index + pinky up, thumb tucked | खुश | आनंदी | ಸಂತೋಷ | மகிழ்ச்சி | సంతోషం |
+| 14 | **`YES`** | 1 | **Pinky only** | Only pinky extended | हाँ | हो | ಹೌದು | ஆம் | అవును |
+| 15 | **`STOP`** | 1 | **Closed fist** | Keep fist **upright** (knuckles above wrist) | रुकिए | थांबा | ನಿಲ್ಲಿಸಿ | நிறுத்து | ఆపండి |
+| 16 | **`PLEASED`** | **2** | **Namaste (`\|\|`)** | Parallel vertical hands (`< 28°`), wrists & palms pressed close | मिलकर खुशी हुई | भेटून आनंद झाला | ಸಂತೋಷವಾಯಿತು | மகிழ்ச்சி | సంతోషం |
+| 17 | **`NO`** | **2** | **Both fists together** | Both upright closed fists close together | नहीं | नाही | ಇಲ್ಲ | இல்லை | కాదు |
+| 18 | **`WAIT`** | **2** | **Both Peace (`V`)** | Both hands showing 2 fingers | रुकिए | थांबा | ನಿರೀಕ್ಷಿಸಿ | காத்திருங்கள் | ఆగండి |
+| 19 | **`HOME`** | **2** | **Acute-angle Roof (`/\`)** | **Both hands tilted inward (`25°–125°` apex), fingertips touching above, wrists apart below** | घर | घर | ಮನೆ | வீடு | ఇల్లు |
 
 > **Built-in collision guards:**
-> - **Thumbs UP (`OK`) vs `STOP` vs `BAD`:** `OK` requires thumb clearly above knuckles; `BAD` requires thumb clearly below knuckles; `STOP` requires an upright fist with thumb tucked.
+> - **`GOOD` (thumbs UP) vs `BAD` (thumbs DOWN) vs `STOP` vs `OK` (`L`-shape):** `GOOD` requires thumb clearly above knuckles; `BAD` requires thumb clearly below knuckles; `STOP` requires an upright fist with thumb tucked; `OK` uses an **`L`-shape** (thumb + index up).
 > - **`HOME` vs `PLEASED`:** `HOME` checks first for true acute-angle roof geometry (both hands angled inward `25°–125°`, fingertips close at top apex, wrists wider apart below); `PLEASED` requires parallel vertical Namaste (`< 28°`, both wrists AND palms close together).
 > - **`STOP` vs `BAD`:** `BAD` requires a strict downward thumb below the knuckles; `STOP` requires an upright fist with knuckles above the wrist.
 

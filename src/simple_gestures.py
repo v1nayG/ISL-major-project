@@ -39,9 +39,9 @@ SIMPLE_WORD_LABELS: List[str] = [
 SIMPLE_WORD_HINTS: Dict[str, str] = {
     "HELLO": "Open palm (5 spread)",
     "THANK_YOU": "Peace sign (V)",
-    "GOOD": "L-shape (thumb + index up)",
+    "GOOD": "Thumbs UP",
     "BAD": "Thumbs DOWN",
-    "OK": "Thumbs UP",
+    "OK": "L-shape (thumb + index up)",
     "ALRIGHT": "OK circle + 3 fingers up",
     "PLEASE": "1 finger up (index only)",
     "COME_HERE": "4 fingers fold/unfold (thumb still)",
@@ -124,6 +124,8 @@ def _analyze_hand(lm: np.ndarray) -> dict:
 
     # OK pinch distance (thumb tip to index tip)
     ok_dist = _dist(pts[4], pts[8]) / palm_scale
+    # Mean distance of all 4 fingertips to thumb tip (closed O / 0 ring check)
+    ring_cluster_dist = float(np.mean([_dist(pts[4], pts[i]) for i in (8, 12, 16, 20)]) / palm_scale)
 
     # Fingertip & wrist->middle-tip axis vector (for exact acute-angle roof HOME vs parallel PLEASED)
     top_tip = np.mean([pts[8], pts[12]], axis=0)
@@ -145,6 +147,7 @@ def _analyze_hand(lm: np.ndarray) -> dict:
         "four_curled": (not idx_ext) and (not mid_ext) and (not rng_ext) and (not pnk_ext),
         "four_open": idx_ext and mid_ext and rng_ext and pnk_ext,
         "ok_dist": ok_dist,
+        "ring_cluster_dist": ring_cluster_dist,
         "four_tips_dist": four_tips_dist,
         "top_tip": top_tip,
         "tips_8_12": (pts[8], pts[12]),
@@ -232,12 +235,12 @@ def _classify_hands_static(hands: List[dict]) -> np.ndarray:
     elif pk and not ix and not md and not rg and not th:
         scores[idx["YES"]] = 0.94
     elif ix and th and not md and not rg and not pk:
-        # GOOD moved to crisp L-shape (zero collision with STOP / BAD / PLEASE)
-        scores[idx["GOOD"]] = 0.95
+        # OK moved to crisp L-shape (zero collision with STOP / BAD / PLEASE / GOOD)
+        scores[idx["OK"]] = 0.95
     elif ix and not md and not rg and not pk and not th:
         scores[idx["PLEASE"]] = 0.94
     elif h["four_curled"] and h["thumb_up"]:
-        scores[idx["OK"]] = 0.96
+        scores[idx["GOOD"]] = 0.96
     elif h["four_curled"] and h["thumb_down"]:
         scores[idx["BAD"]] = 0.96
     elif h["four_curled"] and h["hand_upright"] and h["thumb_tucked_for_stop"] and (not h["thumb_up"]) and (not h["thumb_down"]):
@@ -330,6 +333,45 @@ class SimpleWordTracker:
             self._thumb_hist.clear()
 
         return _classify_hands_static(hands)
+
+
+def detect_extra_number(
+    landmarks_2d_list: Optional[List[List[List[float]]]],
+    aspect: float = 4.0 / 3.0,
+) -> Optional[str]:
+    """Detect geometric digits not in the 1-9 ML model: '0' (1H O-ring) and '10' (2H open palms)."""
+    if not landmarks_2d_list:
+        return None
+    hands = []
+    for raw_pts in landmarks_2d_list[:2]:
+        arr = np.asarray(raw_pts, dtype=np.float32)
+        if arr.shape[0] < 21:
+            continue
+        iso = np.stack([arr[:, 0] * aspect, arr[:, 1]], axis=1)
+        hands.append(_analyze_hand(iso))
+    if not hands:
+        return None
+
+    # '10': Both hands raised upright with all 4+ fingers open (5 + 5 = 10; 1-9 are all 1-hand)
+    if len(hands) == 2:
+        h0, h1 = hands[0], hands[1]
+        if h0["four_open"] and h1["four_open"] and h0["hand_upright"] and h1["hand_upright"]:
+            return "10"
+        return None
+
+    # '0': Single upright hand forming a closed O-ring (thumb & index tips touch, other fingers curved/clustered)
+    h = hands[0]
+    if h["thumb_down"] or h["four_open"]:
+        return None
+    other_three_up = h["middle"] and h["ring"] and h["pinky"]
+    if other_three_up:
+        # Leave upright OK-circle (thumb+index pinch with 3 straight up) neutral in Numbers mode
+        return None
+    if (h["ok_dist"] < 0.42 and h["ring_cluster_dist"] < 0.85) or (
+        h["ok_dist"] < 0.36 and h["four_curled"] and h["hand_upright"]
+    ):
+        return "0"
+    return None
 
 
 def classify_simple_word(

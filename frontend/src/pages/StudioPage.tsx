@@ -40,9 +40,9 @@ interface TopPrediction {
 const EASY_WORD_GUIDE: { word: string; cue: string }[] = [
   { word: 'HELLO', cue: 'Open palm (5 spread)' },
   { word: 'THANK_YOU', cue: 'Peace sign (V)' },
-  { word: 'GOOD', cue: 'L-shape (thumb + index)' },
+  { word: 'GOOD', cue: 'Thumbs UP' },
   { word: 'BAD', cue: 'Thumbs DOWN' },
-  { word: 'OK', cue: 'Thumbs UP' },
+  { word: 'OK', cue: 'L-shape (thumb + index)' },
   { word: 'ALRIGHT', cue: 'OK circle + 3 up' },
   { word: 'PLEASE', cue: '1 finger up (index)' },
   { word: 'COME_HERE', cue: '4 fingers wave, thumb still' },
@@ -60,6 +60,49 @@ const EASY_WORD_GUIDE: { word: string; cue: string }[] = [
 ];
 
 const DEFAULT_WORDS = EASY_WORD_GUIDE.map((item) => item.word);
+
+const ISL_LETTER_HINTS: Record<string, { hands: '1H' | '2H'; cue: string; warn?: string }> = {
+  A: { hands: '2H', cue: '2 fists, thumbs tent (/\\)' },
+  B: { hands: '2H', cue: '2 curved half-rings (OO)' },
+  C: { hands: '1H', cue: 'Sideways C curve' },
+  D: { hands: '2H', cue: 'Index up + C curve' },
+  E: { hands: '2H', cue: 'C curve + index in middle' },
+  F: { hands: '2H', cue: 'Cross 2 fingers over 2' },
+  G: { hands: '2H', cue: '2 fists stacked vertically' },
+  H: { hands: '1H', cue: '1 vertical flat palm' },
+  I: { hands: '1H', cue: 'Index up (not pinky!)' },
+  J: { hands: '2H', cue: 'Side L + index touch', warn: 'Flips on mirror' },
+  K: { hands: '2H', cue: 'Index up + hook on top' },
+  L: { hands: '1H', cue: 'Thumb + index L-shape' },
+  M: { hands: '2H', cue: 'Flat hand on 3 fingers' },
+  N: { hands: '2H', cue: 'Flat hand on 2 fingers' },
+  O: { hands: '1H', cue: 'All tips touch into O' },
+  P: { hands: '2H', cue: 'Index up + pinch tip' },
+  Q: { hands: '1H', cue: '1 pinch / small C' },
+  R: { hands: '1H', cue: '1 horizontal flat palm' },
+  S: { hands: '1H', cue: '1 curled fist' },
+  T: { hands: '2H', cue: '2 index fingers form T' },
+  U: { hands: '1H', cue: 'Thumb + pinky up (back)' },
+  V: { hands: '1H', cue: 'Peace V (back facing)' },
+  W: { hands: '1H', cue: '1 spread palm tilted' },
+  X: { hands: '2H', cue: 'Cross both index fingers' },
+  Y: { hands: '2H', cue: 'Fork + index into base', warn: 'Model reads C' },
+  Z: { hands: '2H', cue: 'Flat up + flat sideways' },
+};
+
+const ISL_NUMBER_HINTS: Record<string, { hands: '1H' | '2H'; cue: string }> = {
+  '0': { hands: '1H', cue: 'Closed O-ring' },
+  '1': { hands: '1H', cue: 'Index up' },
+  '2': { hands: '1H', cue: '2 fingers (V)' },
+  '3': { hands: '1H', cue: '3 fingers up' },
+  '4': { hands: '1H', cue: '4 up, thumb in' },
+  '5': { hands: '1H', cue: 'Open palm (5)' },
+  '6': { hands: '1H', cue: 'Pinky up only' },
+  '7': { hands: '1H', cue: 'Index hook' },
+  '8': { hands: '1H', cue: 'Thumb+mid+ring' },
+  '9': { hands: '1H', cue: 'Thumb down-left' },
+  '10': { hands: '2H', cue: 'Both open palms' },
+};
 
 const HAND_CONNECTIONS: [number, number][] = [
   [0, 1], [1, 2], [2, 3], [3, 4],       // Thumb
@@ -531,7 +574,7 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                   </span>
                 </div>
                 <p className="mt-2 max-w-xl text-sm text-neutral-500 sm:text-base">
-                  Choose Letters (A–Z), Numbers (1–9), or Words so gestures never collide, or tap
+                  Choose Letters (A–Z), Numbers (0–10), or Words so gestures never collide, or tap
                   any sign below to translate and speak instantly.
                 </p>
               </div>
@@ -751,36 +794,125 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                 </div>
               </div>
 
+              {/* Live Letters Cheat Sheet with images + cues when Letters mode is active */}
+              {mode === 'letters' && letterLabels.length > 0 && (
+                <div className="mt-2.5 rounded-[16px] border border-neutral-200/90 bg-white p-3.5">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
+                    <span className="text-[11px] font-semibold tracking-wider text-[#030712] uppercase">
+                      Letters Guide ({curSpec?.short ?? signLang.toUpperCase()} — {letterLabels.length} signs)
+                    </span>
+                    <span className="text-[10px] text-neutral-500">
+                      Numbers disabled · <span className="font-semibold text-emerald-700">1H</span>=1 skeleton,{' '}
+                      <span className="font-semibold text-sky-700">2H</span>=2 skeletons · tap to add
+                    </span>
+                  </div>
+                  <div className="grid max-h-72 grid-cols-3 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-5 md:grid-cols-6">
+                    {letterLabels.map((lbl) => {
+                      const origIdx = (curSpec?.static_labels ?? []).indexOf(lbl);
+                      const isAscii = /^[\x00-\x7F]+$/.test(lbl);
+                      const file = isAscii ? lbl : String(origIdx >= 0 ? origIdx : 0).padStart(2, '0');
+                      const hint = signLang === 'isl' ? ISL_LETTER_HINTS[lbl] : undefined;
+                      return (
+                        <button
+                          key={`lc-${signLang}-${lbl}`}
+                          type="button"
+                          onClick={() => commitToken(lbl, false)}
+                          className={`flex cursor-pointer flex-col overflow-hidden rounded-xl border bg-neutral-50/70 text-left transition hover:border-[#030712] ${
+                            hint?.warn ? 'border-amber-300' : 'border-neutral-200/80'
+                          }`}
+                        >
+                          <div className="relative w-full">
+                            <img
+                              src={`/guides/${signLang}/${encodeURIComponent(file)}.jpg`}
+                              alt={`Letter ${lbl}`}
+                              loading="lazy"
+                              className="aspect-square w-full object-cover"
+                            />
+                            {hint && (
+                              <span
+                                className={`absolute top-1 right-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold leading-none text-white ${
+                                  hint.hands === '2H' ? 'bg-sky-600/90' : 'bg-emerald-600/90'
+                                }`}
+                              >
+                                {hint.hands}
+                              </span>
+                            )}
+                          </div>
+                          <div className="px-1.5 py-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-mono-tabular text-xs font-bold text-[#030712]">
+                                {lbl}
+                              </span>
+                              {hint?.warn && (
+                                <span className="truncate text-[8px] font-semibold text-amber-700">
+                                  ⚠
+                                </span>
+                              )}
+                            </div>
+                            {hint && (
+                              <p className="mt-0.5 line-clamp-2 text-[9px] leading-tight text-neutral-500">
+                                {hint.warn ? `${hint.cue} · ${hint.warn}` : hint.cue}
+                              </p>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Live Numbers Cheat Sheet when Numbers mode is active */}
               {mode === 'numbers' && numberLabels.length > 0 && (
                 <div className="mt-2.5 rounded-[16px] border border-sky-200/80 bg-sky-50/70 p-3.5">
-                  <div className="mb-2 flex items-center justify-between">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
                     <span className="text-[11px] font-semibold tracking-wider text-sky-800 uppercase">
                       Numbers Mode — Digits Only ({numberLabels[0]}–{numberLabels[numberLabels.length - 1]})
                     </span>
                     <span className="text-[10px] text-sky-700">
-                      Letters disabled · no collisions with I, V, W, F
+                      Letters disabled · 0 (O-ring) &amp; 10 (2 open palms) included
                     </span>
                   </div>
-                  <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-9">
-                    {numberLabels.map((digit) => (
-                      <button
-                        key={digit}
-                        type="button"
-                        onClick={() => commitToken(digit, false)}
-                        className="flex cursor-pointer flex-col items-center overflow-hidden rounded-xl border border-sky-200/80 bg-white transition hover:border-sky-500"
-                      >
-                        <img
-                          src={`/guides/${signLang}/${encodeURIComponent(digit)}.jpg`}
-                          alt={`Number ${digit}`}
-                          loading="lazy"
-                          className="aspect-square w-full object-cover"
-                        />
-                        <span className="py-1 font-mono-tabular text-xs font-semibold text-[#030712]">
-                          {digit}
-                        </span>
-                      </button>
-                    ))}
+                  <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
+                    {numberLabels.map((digit) => {
+                      const hint = signLang === 'isl' ? ISL_NUMBER_HINTS[digit] : undefined;
+                      return (
+                        <button
+                          key={digit}
+                          type="button"
+                          onClick={() => commitToken(digit, false)}
+                          className="flex cursor-pointer flex-col overflow-hidden rounded-xl border border-sky-200/80 bg-white text-left transition hover:border-sky-500"
+                        >
+                          <div className="relative w-full">
+                            <img
+                              src={`/guides/${signLang}/${encodeURIComponent(digit)}.jpg`}
+                              alt={`Number ${digit}`}
+                              loading="lazy"
+                              className="aspect-square w-full object-cover"
+                            />
+                            {hint && (
+                              <span
+                                className={`absolute top-1 right-1 rounded-full px-1.5 py-0.5 text-[9px] font-bold leading-none text-white ${
+                                  hint.hands === '2H' ? 'bg-sky-600/90' : 'bg-emerald-600/90'
+                                }`}
+                              >
+                                {hint.hands}
+                              </span>
+                            )}
+                          </div>
+                          <div className="px-1.5 py-1 text-center">
+                            <div className="font-mono-tabular text-xs font-bold text-[#030712]">
+                              {digit}
+                            </div>
+                            {hint && (
+                              <div className="truncate text-[9px] leading-tight text-neutral-500">
+                                {hint.cue}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               )}

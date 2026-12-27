@@ -1,76 +1,198 @@
-# Real-Time Indian Sign Language (ISL) Detection and Recognition
+# SignBridge — Real-Time Sign Language Detection & Voice Translation
 
 **REVA University — Major Project (B.Tech CSE)**
-Real-time ISL detection and recognition using Computer Vision (**OpenCV + MediaPipe**) and Deep Learning (**TensorFlow/Keras**), with dwell-time prediction smoothing, sentence building, and non-blocking offline speech (**pyttsx3**).
+
+A low-latency, multilingual real-time sign language recognition and voice translation platform built with **React + Vite (TypeScript)**, **Starlette / Uvicorn (WebSockets)**, **MediaPipe Hands (21-point 2-hand skeleton)**, **TensorFlow/Keras**, and **gTTS** speech synthesis.
+
+Supports **Indian Sign Language (ISL)**, **Marathi / Devanagari Sign Language**, and **American Sign Language (ASL)** with instant translation and speech output across **6 languages**: Hindi (`hi`), Marathi (`mr`), Kannada (`kn`), Tamil (`ta`), Telugu (`te`), and English India (`en`).
 
 ---
 
-## Architecture
+## Key Features
 
-- **`config.py`** — Single source of truth for paths, thresholds, labels, seeds, and model settings.
-- **`src/tracker.py`** — MediaPipe Hands wrapper (`max_num_hands=2`) with brief overlap carry-over + **131-D wrist-relative, palm-scale normalized features** (`2×21×3` landmarks + 2 hand-presence flags + 3 normalized inter-wrist delta coords).
-- **`src/dataset.py`** — Landmark `.npy` loader/saver, training-only augmentation (rotation, scale jitter, Gaussian noise, mirror + hand swap, temporal speed warp), and **image-folder importer** for public Kaggle ISL datasets.
-- **`src/models.py`** — Compact **Static MLP** (`131 → 128 → 64 → N`), lightweight **Dynamic 1D-CNN + GRU** (`30×131 → N`), latency benchmarking, TFLite export, and automatic evaluation plots (`curves.png`, `confusion_matrix.png`, `metrics.json`).
-- **`src/smoother.py`** — EMA probability smoothing, confidence threshold, **dwell-time commit bar** (prevents flicker/repeats), `SequenceBuffer` with hand-loss auto-reset + motion-energy gate, and `SentenceBuilder`.
-- **`src/speech.py`** — Non-blocking background `pyttsx3` TTS worker thread.
+- **3 Separated Live Recognition Modes** *(zero cross-mode collisions)*
+  - **`Letters` (`mode = "letters"`):** Masks and renormalizes the static classifier strictly to letter classes (`A–Z` for ISL/ASL, 43 Devanagari characters for Marathi). Includes an inline **Letters Cheat Sheet** with photos, **`1H`/`2H` skeleton badges**, and exact cues right below the camera.
+  - **`Numbers` (`mode = "numbers"`):** Masks the ISL static classifier strictly to digits (`1–9`), **plus real-time geometric `0` (closed `O`-ring, 1H) and `10` (both open palms, 2H)** with skeleton guide cards (`0.jpg`, `10.jpg`) and click-to-add support (`0–10` translated in all 6 languages).
+  - **`Words` (`mode = "dynamic"`):** Instant 21-point geometric detector ([`src/simple_gestures.py`](src/simple_gestures.py)) for **19 presentation-ready Easy Words** — **zero 30-frame buffer wait**, handedness- and mirror-invariant, including **dynamic beckoning `COME_HERE`** (4 fingers folding/unfolding with thumb still), **`GOOD` = Thumbs UP**, **`BAD` = Thumbs DOWN**, **`OK` = `L`-shape**, **`HOME` = acute-angle roof (`/\`)**, and **`PLEASED` = Namaste (`||`)**. *(Legacy 9-word GRU model stays preserved under `mode = "dynamic_ml"`.)*
+- **Real-Time 21-Point Hand Skeleton Overlay:** Draws crisp emerald (**hand 1**) and sky-blue (**hand 2**) 21-joint MediaPipe skeletons and bounding boxes directly over the mirrored webcam feed.
+- **Low-Latency Streaming Pipeline:** Single-in-flight WebSocket backpressure (`requestAnimationFrame`), reused `320×240` JPEG capture canvas, `asyncio.to_thread` frame processing, pre-warmed models, **Keras 3 → TF 2.15 fallback weight loader**, and fast inference runners (`numpy-fast` MLP & `tf-compiled` CNN+GRU).
+- **Multilingual Translation & Voice Output:** Phrase-first sentence translation + fallback dictionary + optional Google Translate fallback for fingerspelled words, paired with cached **gTTS MP3** speech synthesis and auto-speak toggle.
+- **Built-in Evaluation & Dataset Dashboards:** Interactive tabs showing test accuracy, latency, training curves, confusion matrices, and per-class sample distributions.
+- **Local Auth & Quick Sign Pad:** PBKDF2-salted local user accounts (`data/users.json`) plus one-click sign pads to demo or build sentences directly.
 
 ---
 
-## Quick Start (PowerShell)
+## System Architecture
 
-### 1. Activate the dedicated environment
-```powershell
-C:\Users\prana\Miniconda3\Scripts\conda.exe activate isl_project
-cd "c:\Users\prana\OneDrive\Documents\Desktop\Major project\isl_recognition"
+```mermaid
+flowchart LR
+    subgraph Client["Frontend (React + Vite + TypeScript)"]
+        CAM["Webcam 320x240 JPEG<br/>(single-in-flight rAF)"]
+        OVR["21-Point Skeleton Overlay<br/>(Emerald 1H / Sky Blue 2H)"]
+        UI["Mode Pills: Letters | Numbers | Words<br/>Cheat Sheets & Quick Sign Pad"]
+        TTS_PLAY["Audio Player<br/>(/api/tts MP3)"]
+    end
+
+    subgraph Backend["Backend (Starlette + Uvicorn :8501)"]
+        WS["WebSocket /ws/recognize<br/>(asyncio.to_thread)"]
+        TRK["MediaPipe HandTracker<br/>(2 hands, 131-D features)"]
+        ROUTER{"Mode Router"}
+        LM["Letters Mode<br/>Masked Softmax (A-Z / Devanagari)<br/>numpy-fast MLP"]
+        NM["Numbers Mode (0-10)<br/>Masked Softmax (1-9) +<br/>Geometric 0 (O-ring) & 10 (5+5)"]
+        WM["Words Mode (19 Easy Words)<br/>Geometric Pose +<br/>Dynamic COME_HERE"]
+        DM["Legacy dynamic_ml<br/>30-frame 1D-CNN + GRU"]
+        SMOOTH["PredictionSmoother<br/>(EMA + Dwell Hold + Cooldown)"]
+        I18N["src/i18n.py<br/>hi · mr · kn · ta · te · en"]
+        GTTS["src/speech.py<br/>Cached gTTS MP3"]
+    end
+
+    CAM -- "base64 frame + config" --> WS
+    WS --> TRK
+    TRK -- "131-D vector + 2D landmarks" --> ROUTER
+    ROUTER -- "letters" --> LM
+    ROUTER -- "numbers" --> NM
+    ROUTER -- "dynamic" --> WM
+    ROUTER -- "dynamic_ml" --> DM
+    LM & NM & WM & DM --> SMOOTH
+    SMOOTH --> I18N
+    I18N -- "landmarks + top_k + translated" --> WS
+    WS --> OVR
+    WS --> UI
+    UI -- "committed text" --> GTTS
+    GTTS --> TTS_PLAY
 ```
 
-### 2. Test webcam hand tracking immediately (no model needed)
-```powershell
-python scripts/run_app.py --track-only
+### Feature Engineering (`131-D` Canonical Vector)
+
+Each frame extracted by [`src/tracker.py`](src/tracker.py) builds a position-, scale-, and handedness-invariant `float32` vector:
+- `0..62` — Hand slot 0 (`21 × 3` wrist-relative, palm-scale normalized coords; sorted left-to-right when 2 hands are visible)
+- `63..125` — Hand slot 1 (`21 × 3`, zero-padded when only 1 hand is detected)
+- `126..127` — Presence flags (`left_present`, `right_present`)
+- `128..130` — Normalized inter-wrist delta `(dx, dy, dz)`
+
+### Mode Masking (Why Separating Letters & Numbers Works)
+
+For a static classifier producing softmax probabilities `p` over `A–Z` + `1–9`, constrained decoding masks logits outside the selected subset `M` (`letters` or `numbers`), which is mathematically equivalent to renormalizing over `M`:
+
+$$P(y = i \mid y \in M) = \frac{p_i}{\sum_{j \in M} p_j}$$
+
+This eliminates cross-category collisions such as `2` vs `V`, `6` vs `W`, `1` vs `I`/`L`, and `9` vs `F`.
+
+---
+
+## Model Evaluation Summary
+
+| Sign Language | Model | Classes | Test Samples | Test Accuracy | Recorded Baseline Latency |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **ISL** | Static MLP (`models/static_model.keras`) | 35 (`1–9`, `A–Z`) | 1,838 | **99.62%** | 3.77 ms *(~0.4 ms numpy-fast)* |
+| **ISL** *(legacy `dynamic_ml`)* | 1D-CNN + GRU (`models/dynamic_model.keras`) | 9 words | 29 | **100.0%** | 38.74 ms *(~1.95 ms tf-compiled)* |
+| **Marathi / Devanagari SL** | Static MLP (`models/marathi/static_model.keras`) | 43 chars | 1,290 | **99.46%** | 4.60 ms |
+| **ASL** | Static MLP (`models/asl/static_model.keras`) | 26 (`A–Z`) | 975 | **95.08%** | 4.04 ms |
+
+> Full curves, confusion matrices, and JSON reports live in [`results/`](results/). See [`SIGN_GUIDE.md`](SIGN_GUIDE.md) for every hand sign reference.
+
+---
+
+## Easy Words Quick Reference (19 Collision-Free Gestures)
+
+| Word | Hands | Gesture | Word | Hands | Gesture |
+| :--- | :---: | :--- | :--- | :---: | :--- |
+| **`HELLO`** | 1 | Open palm (5 spread) | **`FOOD`** | 1 | 3 fingers up |
+| **`THANK_YOU`** | 1 | Peace sign (`V`) | **`SORRY`** | 1 | 4 fingers up (thumb in) |
+| **`GOOD`** | 1 | **Thumbs UP** | **`HAPPY`** | 1 | Rock-on (index + pinky) |
+| **`BAD`** | 1 | **Thumbs DOWN** | **`YES`** | 1 | Pinky finger only |
+| **`OK`** | 1 | **`L`-shape** (thumb + index) | **`STOP`** | 1 | Upright closed fist |
+| **`ALRIGHT`** | 1 | OK circle + 3 fingers up | **`PLEASED`** | 2 | Namaste (`\|\|`, parallel palms) |
+| **`PLEASE`** | 1 | 1 finger up (index only) | **`NO`** | 2 | Both fists together |
+| **`COME_HERE`** | 1 | 4 fingers fold & unfold, thumb still | **`WAIT`** | 2 | Both hands Peace (`V`) |
+| **`HELP`** | 1 | ILY (thumb + index + pinky) | **`HOME`** | 2 | Acute-angle roof (`/\`) |
+| **`WATER`** | 1 | Call me / Shaka (thumb + pinky) | | | |
+
+---
+
+## Project Structure
+
+```text
+ISL-major-project/
+├── config.py                    # Central paths, thresholds, model registry & constants
+├── server.py                    # Starlette + Uvicorn backend (REST + /ws/recognize + SPA)
+├── SIGN_GUIDE.md                # Exact sign guide for Letters, Numbers (0-10) & 19 Easy Words
+├── src/
+│   ├── tracker.py               # MediaPipe Hands wrapper & 131-D canonical features
+│   ├── models.py                # Static MLP, 1D-CNN+GRU, Keras3→TF2.15 loader & fast runners
+│   ├── simple_gestures.py       # 19 Easy Words geometric detector + 0/10 digit detector
+│   ├── smoother.py              # EMA PredictionSmoother, SequenceBuffer & SentenceBuilder
+│   ├── dataset.py               # .npy I/O, augmentation & Kaggle image importer
+│   ├── i18n.py                  # Phrase/word/digit translations (hi, mr, kn, ta, te, en)
+│   └── speech.py                # gTTS MP3 synthesis (web) + pyttsx3 worker (desktop)
+├── frontend/                    # React + Vite + TypeScript UI
+│   ├── public/guides/{isl,asl,marathi}/  # Visual reference cards (incl. 0.jpg & 10.jpg)
+│   └── src/
+│       ├── pages/StudioPage.tsx # Live studio, skeleton canvas, mode pills & cheat sheets
+│       ├── components/studio/   # EvaluationView & DatasetView
+│       ├── lib/api.ts           # API & TTS helpers
+│       └── types.ts             # Shared TypeScript interfaces
+├── models/                      # Trained .keras & .tflite models + label JSON maps
+├── results/                     # Metrics JSON, training curves & confusion matrices
+├── scripts/                     # collect_data.py, train_static.py, train_dynamic.py, run_app.py
+├── tests/
+│   ├── test_modes.py            # Letters/Numbers masking + 0/10 geometric & i18n tests
+│   ├── test_simple_gestures.py  # All 19 Easy Words (normal, mirrored & non-collision tests)
+│   ├── test_pipeline.py         # Features, smoother, buffer, augmentation & dataset tests
+│   └── test_translation.py      # Multilingual phrase translation & gTTS MP3 tests
+└── app_ui.py                    # Legacy Streamlit interface
 ```
 
-### 3. Collect training data (auto-burst webcam recorder)
+---
+
+## Quick Start
+
+### Prerequisites
+- **Python 3.10** (with `tensorflow 2.15`, `mediapipe 0.10.21`, `opencv-contrib-python`, `starlette`, `uvicorn`, `gTTS`, `pytest`)
+- **Node.js 18+** & `npm`
+
+### 1. Build the Frontend
 ```powershell
-# Static alphabets & digits (press SPACE to auto-capture 100 samples after 2s countdown)
-python scripts/collect_data.py --mode static --label A --samples 100
-python scripts/collect_data.py --mode static --label B --samples 100
-python scripts/collect_data.py --mode static --label 5 --samples 100
-
-# Or import a public Kaggle ISL static image dataset (<class>/<image> folders)
-python scripts/collect_data.py --import-images "C:\path\to\isl_images" --max-per-class 200
-
-# Dynamic word signs (records 30-frame clips)
-python scripts/collect_data.py --mode dynamic --label HELLO --clips 30
-python scripts/collect_data.py --mode dynamic --label THANK_YOU --clips 30
+cd frontend
+npm install
+npm run build
+cd ..
 ```
 
-### 4. Train & evaluate models
+### 2. Run the SignBridge Web App
 ```powershell
-# Static MLP (~10–30s on CPU) -> saves models/static_model.keras & results/static_*.png
-python scripts/train_static.py --tflite
-
-# Dynamic 1D-CNN + GRU (~20–60s on CPU) -> saves models/dynamic_model.keras & results/dynamic_*.png
-python scripts/train_dynamic.py --tflite
+python server.py
 ```
+Open **`http://localhost:8501`**, allow camera access, and select **`Letters`**, **`Numbers` (`0–10`)**, or **`Words` (`19 gestures`)**.
 
-### 5. Run the real-time app
+### 3. Run Automated Tests
 ```powershell
-# Fast OpenCV window (static + dynamic + sentence builder + TTS)
+pytest -v
+```
+*(All **63 tests** verify feature invariance, mode masking, `0`/`10` detection, all 19 Easy Words mirrored & collision-free, 6-language translation, and TTS synthesis.)*
+
+### 4. Training & Legacy Runners (Optional)
+```powershell
+# Desktop OpenCV runner
 python scripts/run_app.py
 
-# SignBridge Web UI (React + affectUI + 21st.dev frontend served by Starlette/Uvicorn)
-cd frontend && npm install && npm run build && cd ..
-python server.py
+# Collect data & retrain models
+python scripts/collect_data.py --mode static --label A --samples 100
+python scripts/train_static.py --tflite
+python scripts/train_dynamic.py --tflite
 
 # Legacy Streamlit UI
 streamlit run app_ui.py
 ```
 
-**Keyboard controls (OpenCV window):**
-- `SPACE`: add space | `BACKSPACE`: delete last char | `C`: clear sentence
-- `S`: speak sentence | `M`: switch Static ↔ Dynamic mode | `Q`: quit
+### API Endpoints
 
-### 6. Run automated tests
-```powershell
-pytest -v
-```
+| Endpoint | Method | Purpose |
+| :--- | :---: | :--- |
+| `/ws/recognize` | `WS` | Real-time frame inference (`mode`: `letters`, `numbers`, `dynamic`, `static`, `dynamic_ml`, `auto`) |
+| `/api/overview` | `GET` | Sign languages, `has_letters`/`has_numbers`, label lists, output languages & metrics |
+| `/api/evaluation` | `GET` | Per-model accuracy, latency, curves & confusion matrix URLs |
+| `/api/dataset` | `GET` | Class sample distributions |
+| `/api/translate` | `POST` | Phrase/sentence translation into selected Indic/English language |
+| `/api/tts` | `GET` | Cached MP3 speech synthesis (`?text=...&lang=hi`) |
+| `/api/auth/register`, `/api/auth/login` | `POST` | Local PBKDF2-salted user authentication |

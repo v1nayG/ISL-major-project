@@ -23,7 +23,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 import config
 from src.i18n import SUPPORTED_LANGUAGES, WORD_TRANSLATIONS, translate_sentence, translate_sign
-from src.simple_gestures import SIMPLE_WORD_HINTS, SIMPLE_WORD_LABELS, SimpleWordTracker
+from src.simple_gestures import SIMPLE_WORD_HINTS, SIMPLE_WORD_LABELS, SimpleWordTracker, detect_extra_number
 from src.smoother import PredictionSmoother, SequenceBuffer
 from src.speech import synthesize_mp3
 
@@ -194,7 +194,10 @@ async def api_overview(request: Request) -> JSONResponse:
     for key, spec in available.items():
         static_labels = _read_labels(spec.get("static_labels"))
         letter_labels = [lbl for lbl in static_labels if not _is_digit_label(lbl)]
-        number_labels = [lbl for lbl in static_labels if _is_digit_label(lbl)]
+        base_number_labels = [lbl for lbl in static_labels if _is_digit_label(lbl)]
+        number_labels = (
+            (["0"] + base_number_labels + ["10"]) if base_number_labels else []
+        )
         sign_languages.append(
             {
                 "key": key,
@@ -402,7 +405,10 @@ async def ws_recognize(websocket: WebSocket) -> None:
             cached_models = _get_models_for(sign_lang, mode)
         s_model, s_labels, d_model, d_labels = cached_models
         letter_labels = [lbl for lbl in s_labels if not _is_digit_label(lbl)]
-        number_labels = [lbl for lbl in s_labels if _is_digit_label(lbl)]
+        base_number_labels = [lbl for lbl in s_labels if _is_digit_label(lbl)]
+        number_labels = (
+            (["0"] + base_number_labels + ["10"]) if base_number_labels else []
+        )
 
         if cur_cfg != (sign_lang, mode, conf_th, dwell_s):
             s_smoother = PredictionSmoother(labels=s_labels, conf_threshold=conf_th, dwell_seconds=dwell_s)
@@ -515,15 +521,26 @@ async def ws_recognize(websocket: WebSocket) -> None:
                 n_smoother.reset()
                 status = "No number model for this language"
             else:
-                raw_probs = _predict(s_model, det.features.reshape(1, -1))
-                probs, _ = _filter_static_probs(raw_probs, s_labels, "numbers")
+                h_img, w_img = frame.shape[:2]
+                aspect = float(w_img) / max(float(h_img), 1.0)
+                extra_digit = detect_extra_number(det.landmarks_2d, aspect=aspect)
+                if extra_digit in ("0", "10") and extra_digit in number_labels:
+                    probs = np.full(len(number_labels), 0.004, dtype=np.float32)
+                    probs[number_labels.index(extra_digit)] = 0.96
+                    probs = probs / float(np.sum(probs))
+                else:
+                    raw_probs = _predict(s_model, det.features.reshape(1, -1))
+                    base_probs, _ = _filter_static_probs(raw_probs, s_labels, "numbers")
+                    probs = np.zeros(len(number_labels), dtype=np.float32)
+                    for i_base, lbl in enumerate(base_number_labels):
+                        probs[number_labels.index(lbl)] = base_probs[i_base]
                 res = n_smoother.update(probs, now)
                 top_k = _format_top(res.top_k)
                 progress = res.progress
                 label = res.label
                 confidence = res.confidence
                 localized_label = translate_sign(res.label, lang=output_lang) if res.label else None
-                status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Show a number sign (1-9)"
+                status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Show a number sign (0-10)"
                 if res.committed:
                     committed_raw = res.committed
                     committed_translated = translate_sign(res.committed, lang=output_lang)

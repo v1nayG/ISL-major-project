@@ -92,6 +92,7 @@ WORD_TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "7": "सात",
         "8": "आठ",
         "9": "नौ",
+        "10": "दस",
     },
     "mr": {
         "HELLO": "नमस्कार",
@@ -165,6 +166,7 @@ WORD_TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "7": "सात",
         "8": "आठ",
         "9": "नऊ",
+        "10": "दहा",
     },
     "kn": {
         "HELLO": "ನಮಸ್ಕಾರ",
@@ -238,6 +240,7 @@ WORD_TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "7": "ಏಳು",
         "8": "ಎಂಟು",
         "9": "ಒಂಬತ್ತು",
+        "10": "ಹತ್ತು",
     },
     "ta": {
         "HELLO": "வணக்கம்",
@@ -311,6 +314,7 @@ WORD_TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "7": "ஏழு",
         "8": "எட்டு",
         "9": "ஒன்பது",
+        "10": "பத்து",
     },
     "te": {
         "HELLO": "నమస్కారం",
@@ -384,6 +388,7 @@ WORD_TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "7": "ఏడు",
         "8": "ఎనిమిది",
         "9": "తొమ్మిది",
+        "10": "పది",
     },
     "en": {
         "HELLO": "Hello",
@@ -447,6 +452,17 @@ WORD_TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "WHERE": "Where",
         "WHO": "Who",
         "HOW": "How",
+        "0": "0",
+        "1": "1",
+        "2": "2",
+        "3": "3",
+        "4": "4",
+        "5": "5",
+        "6": "6",
+        "7": "7",
+        "8": "8",
+        "9": "9",
+        "10": "10",
     },
 }
 
