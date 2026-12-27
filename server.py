@@ -23,6 +23,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 import config
 from src.i18n import SUPPORTED_LANGUAGES, WORD_TRANSLATIONS, translate_sentence, translate_sign
+from src.simple_gestures import SIMPLE_WORD_HINTS, SIMPLE_WORD_LABELS, SimpleWordTracker
 from src.smoother import PredictionSmoother, SequenceBuffer
 from src.speech import synthesize_mp3
 
@@ -329,9 +330,17 @@ async def ws_recognize(websocket: WebSocket) -> None:
     from src.tracker import HandTracker
 
     tracker = HandTracker()
+    word_tracker = SimpleWordTracker()
     seq_buf = SequenceBuffer(seq_len=config.SEQ_LEN, feature_dim=config.FEATURE_DIM)
     s_smoother: Optional[PredictionSmoother] = None
     d_smoother: Optional[PredictionSmoother] = None
+    w_smoother = PredictionSmoother(
+        labels=SIMPLE_WORD_LABELS,
+        alpha=0.60,
+        conf_threshold=0.70,
+        dwell_seconds=0.40,
+        cooldown_seconds=0.90,
+    )
     cur_cfg: Tuple[str, str, float, float] = ("", "", -1.0, -1.0)
     cached_models = (None, [], None, [])
     # Pre-warm default ISL models immediately on connect so frame 1 is instant
@@ -341,7 +350,7 @@ async def ws_recognize(websocket: WebSocket) -> None:
         pass
 
     def _process_frame(msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        nonlocal s_smoother, d_smoother, cur_cfg, cached_models
+        nonlocal s_smoother, d_smoother, w_smoother, cur_cfg, cached_models
         t0 = time.perf_counter()
         b64_frame = msg.get("frame", "")
         sign_lang = str(msg.get("sign_lang", "isl"))
@@ -362,6 +371,13 @@ async def ws_recognize(websocket: WebSocket) -> None:
                 conf_threshold=max(0.65, conf_th - 0.05),
                 dwell_seconds=min(0.35, dwell_s),
                 cooldown_seconds=1.4,
+            )
+            w_smoother = PredictionSmoother(
+                labels=SIMPLE_WORD_LABELS,
+                alpha=0.60,
+                conf_threshold=max(0.65, conf_th),
+                dwell_seconds=max(0.35, dwell_s),
+                cooldown_seconds=0.90,
             )
             seq_buf.reset()
             cur_cfg = (sign_lang, mode, conf_th, dwell_s)
@@ -403,10 +419,31 @@ async def ws_recognize(websocket: WebSocket) -> None:
 
         if det.features is None:
             seq_buf.push(None)
+            word_tracker.update(None)
             if s_smoother:
                 s_smoother.reset()
             if d_smoother:
                 d_smoother.reset()
+            w_smoother.reset()
+        elif mode == "dynamic":
+            # Instant geometric detector for 18 easy demo words (incl. animated COME_HERE)
+            h_img, w_img = frame.shape[:2]
+            aspect = float(w_img) / max(float(h_img), 1.0)
+            probs = word_tracker.update(det.landmarks_2d, aspect=aspect)
+            if probs is not None:
+                res = w_smoother.update(probs, now)
+                top_k = _format_top(res.top_k)
+                progress = res.progress
+                label = res.label
+                confidence = res.confidence
+                localized_label = translate_sign(res.label, lang=output_lang) if res.label else None
+                status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Show an easy word gesture"
+                if res.committed:
+                    committed_raw = res.committed
+                    committed_translated = translate_sign(res.committed, lang=output_lang)
+                    committed_is_word = True
+                    if res.committed == "COME_HERE":
+                        word_tracker.reset()
         elif s_model is None and d_model is None:
             status = "Tracking active (no trained model)"
         elif mode == "static" and s_model is not None and s_smoother is not None:
@@ -422,7 +459,7 @@ async def ws_recognize(websocket: WebSocket) -> None:
                 committed_raw = res.committed
                 committed_translated = translate_sign(res.committed, lang=output_lang)
                 committed_is_word = len(committed_translated) > 1
-        elif mode == "dynamic" and d_model is not None and d_smoother is not None:
+        elif mode == "dynamic_ml" and d_model is not None and d_smoother is not None:
             seq_buf.push(det.features)
             if not seq_buf.is_full():
                 status = f"Buffering {len(seq_buf)}/{config.SEQ_LEN}"

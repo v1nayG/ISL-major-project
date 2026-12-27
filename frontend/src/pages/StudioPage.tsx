@@ -37,21 +37,28 @@ interface TopPrediction {
   prob: number;
 }
 
-const DEFAULT_WORDS = [
-  'HELLO',
-  'THANK_YOU',
-  'GOOD_MORNING',
-  'GOOD_AFTERNOON',
-  'GOOD_EVENING',
-  'GOOD_NIGHT',
-  'HOW_ARE_YOU',
-  'ALRIGHT',
-  'PLEASED',
-  'HELP',
-  'WATER',
-  'PLEASE',
-  'SORRY',
+const EASY_WORD_GUIDE: { word: string; cue: string }[] = [
+  { word: 'HELLO', cue: 'Open palm (5 spread)' },
+  { word: 'THANK_YOU', cue: 'Peace sign (V)' },
+  { word: 'GOOD', cue: 'L-shape (thumb + index)' },
+  { word: 'BAD', cue: 'Thumbs DOWN' },
+  { word: 'ALRIGHT', cue: 'OK circle + 3 up' },
+  { word: 'PLEASE', cue: '1 finger up (index)' },
+  { word: 'COME_HERE', cue: '4 fingers wave, thumb still' },
+  { word: 'HELP', cue: 'ILY (thumb+index+pinky)' },
+  { word: 'WATER', cue: 'Call me (thumb+pinky)' },
+  { word: 'FOOD', cue: '3 fingers up' },
+  { word: 'SORRY', cue: '4 fingers (thumb in)' },
+  { word: 'HAPPY', cue: 'Rock-on (index+pinky)' },
+  { word: 'YES', cue: 'Pinky finger up only' },
+  { word: 'STOP', cue: 'Closed fist' },
+  { word: 'PLEASED', cue: 'Both palms (Namaste)' },
+  { word: 'NO', cue: 'Both fists together' },
+  { word: 'WAIT', cue: 'Both hands Peace (V)' },
+  { word: 'HOME', cue: 'Both hands roof (^)' },
 ];
+
+const DEFAULT_WORDS = EASY_WORD_GUIDE.map((item) => item.word);
 
 const HAND_CONNECTIONS: [number, number][] = [
   [0, 1], [1, 2], [2, 3], [3, 4],       // Thumb
@@ -458,10 +465,7 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
     modeOptions.push({ value: 'dynamic', label: 'Words' });
   }
 
-  const quickWords =
-    curSpec?.has_dynamic && overview?.dynamic_words?.length
-      ? Array.from(new Set([...overview.dynamic_words, 'HELP', 'WATER', 'PLEASE', 'SORRY']))
-      : DEFAULT_WORDS;
+  const quickWords = DEFAULT_WORDS;
 
   const currentVoiceName =
     outputLanguages.find((l) => l.code === outputLang)?.name ?? outputLang;
@@ -726,6 +730,32 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                   </button>
                 </div>
               </div>
+
+              {/* Live Easy Words Cheat Sheet when Words mode is active */}
+              {mode === 'dynamic' && (
+                <div className="mt-2.5 rounded-[16px] border border-emerald-200/80 bg-emerald-50/70 p-3.5">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold tracking-wider text-emerald-800 uppercase">
+                      Easy Words Cheat Sheet — Instant Detection (18 gestures)
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4">
+                    {EASY_WORD_GUIDE.map((item) => (
+                      <button
+                        key={item.word}
+                        type="button"
+                        onClick={() => commitToken(item.word, true)}
+                        className="flex cursor-pointer flex-col items-start rounded-xl border border-emerald-200/70 bg-white px-2.5 py-1.5 text-left transition hover:border-emerald-500"
+                      >
+                        <span className="text-[11px] font-semibold text-[#030712]">
+                          {item.word.replace(/_/g, ' ')}
+                        </span>
+                        <span className="text-[10px] leading-tight text-neutral-500">{item.cue}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Expandable Tuning Drawer integrated cleanly under transport bar */}
               {showTuning && (
