@@ -497,6 +497,7 @@ async def ws_recognize(websocket: WebSocket) -> None:
         return {
             "ml_available": True,
             "hand_count": det.hand_count,
+            "landmarks": det.landmarks_2d or [],
             "label": label,
             "localized_label": localized_label,
             "confidence": round(float(confidence), 4),

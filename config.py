@@ -115,9 +115,9 @@ MOTION_THRESHOLD = 0.032  # Mean per-frame delta required to trigger dynamic inf
 
 # Prediction smoothing & dwell-time commit
 CONF_THRESHOLD = 0.65
-EMA_ALPHA = 0.40
-DWELL_SECONDS = 0.65
-COOLDOWN_SECONDS = 1.0
+EMA_ALPHA = 0.55
+DWELL_SECONDS = 0.45
+COOLDOWN_SECONDS = 0.85
 
 # Default vocabularies
 STATIC_LABELS = [chr(c) for c in range(ord("A"), ord("Z") + 1)] + [str(d) for d in range(1, 10)]

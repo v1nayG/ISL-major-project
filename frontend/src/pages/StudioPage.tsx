@@ -53,6 +53,81 @@ const DEFAULT_WORDS = [
   'SORRY',
 ];
 
+const HAND_CONNECTIONS: [number, number][] = [
+  [0, 1], [1, 2], [2, 3], [3, 4],       // Thumb
+  [0, 5], [5, 6], [6, 7], [7, 8],       // Index
+  [5, 9], [9, 10], [10, 11], [11, 12],  // Middle
+  [9, 13], [13, 14], [14, 15], [15, 16],// Ring
+  [13, 17], [0, 17], [17, 18], [18, 19], [19, 20], // Pinky & palm
+];
+
+function drawHandSkeleton(
+  canvas: HTMLCanvasElement | null,
+  hands: number[][][],
+) {
+  if (!canvas) return;
+  const w = canvas.clientWidth || 640;
+  const h = canvas.clientHeight || 480;
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, w, h);
+  if (!hands || hands.length === 0) return;
+
+  for (let hi = 0; hi < hands.length; hi++) {
+    const pts = hands[hi];
+    if (!pts || pts.length < 21) continue;
+    const lineColor = hi === 0 ? 'rgba(16, 185, 129, 0.92)' : 'rgba(56, 189, 248, 0.92)';
+    const dotColor = hi === 0 ? '#ecfdf5' : '#e0f2fe';
+
+    // Subtle bounding box
+    let minX = 1, minY = 1, maxX = 0, maxY = 0;
+    for (const [x, y] of pts) {
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+    const pad = 0.025;
+    ctx.strokeStyle = hi === 0 ? 'rgba(16, 185, 129, 0.45)' : 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(
+      Math.max(0, minX - pad) * w,
+      Math.max(0, minY - pad) * h,
+      Math.min(1, maxX - minX + pad * 2) * w,
+      Math.min(1, maxY - minY + pad * 2) * h,
+    );
+
+    // Bone connections
+    ctx.strokeStyle = lineColor;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const [a, b] of HAND_CONNECTIONS) {
+      ctx.moveTo(pts[a][0] * w, pts[a][1] * h);
+      ctx.lineTo(pts[b][0] * w, pts[b][1] * h);
+    }
+    ctx.stroke();
+
+    // 21 landmark joints
+    for (let i = 0; i < pts.length; i++) {
+      const [x, y] = pts[i];
+      const isTip = i === 4 || i === 8 || i === 12 || i === 16 || i === 20;
+      const isWrist = i === 0;
+      ctx.beginPath();
+      ctx.arc(x * w, y * h, isWrist ? 5.2 : isTip ? 4.4 : 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = isWrist ? lineColor : dotColor;
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#030712';
+      ctx.stroke();
+    }
+  }
+}
+
 function WaveformIcon() {
   return (
     <span className="inline-flex h-4 items-center gap-[2.5px]" aria-hidden="true">
@@ -78,7 +153,7 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
   const [showTuning, setShowTuning] = useState<boolean>(false);
   const [showGuide, setShowGuide] = useState<boolean>(false);
   const [confTh, setConfTh] = useState<number>(overview?.conf_threshold ?? 0.65);
-  const [dwellS, setDwellS] = useState<number>(overview?.dwell_seconds ?? 0.65);
+  const [dwellS, setDwellS] = useState<number>(overview?.dwell_seconds ?? 0.45);
   const [voiceRate, setVoiceRate] = useState<number>(1.0);
 
   const [canonicalText, setCanonicalText] = useState<string>('');
@@ -103,6 +178,7 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const timerRef = useRef<number | null>(null);
@@ -149,7 +225,7 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
   }, []);
 
   const commitToken = useCallback(
-    async (rawToken: string, isWord = true) => {
+    async (rawToken: string, isWord = true, preTranslated?: string) => {
       const cleaned = rawToken.trim();
       if (!cleaned) return;
 
@@ -164,9 +240,13 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
 
       const cfg = cfgRef.current;
       if (cfg.autoSpeak) {
-        const res = await translateText(cleaned, cfg.outputLang, true);
-        if (res.translated) {
-          await playVoice(res.translated, cfg.outputLang, cfg.voiceRate);
+        if (preTranslated && preTranslated.trim()) {
+          void playVoice(preTranslated, cfg.outputLang, cfg.voiceRate);
+        } else {
+          const res = await translateText(cleaned, cfg.outputLang, true);
+          if (res.translated) {
+            void playVoice(res.translated, cfg.outputLang, cfg.voiceRate);
+          }
         }
       }
     },
@@ -195,6 +275,7 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
+    drawHandSkeleton(overlayCanvasRef.current, []);
     setCamRunning(false);
     setLiveStatus('Idle');
     setFps(0);
@@ -282,9 +363,14 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
           if (typeof data.latency_ms === 'number') {
             setLatencyMs(data.latency_ms);
           }
+          drawHandSkeleton(overlayCanvasRef.current, data.landmarks ?? []);
 
           if (data.committed_raw) {
-            commitToken(data.committed_raw, Boolean(data.committed_is_word));
+            void commitToken(
+              data.committed_raw,
+              Boolean(data.committed_is_word),
+              data.committed_translated ?? undefined,
+            );
           }
         } catch {
           // ignore malformed packet
@@ -512,6 +598,10 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                       muted
                       playsInline
                       className="h-full w-full -scale-x-100 object-cover"
+                    />
+                    <canvas
+                      ref={overlayCanvasRef}
+                      className="pointer-events-none absolute inset-0 h-full w-full"
                     />
                     <canvas ref={canvasRef} className="hidden" />
 

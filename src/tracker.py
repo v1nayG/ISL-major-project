@@ -115,6 +115,7 @@ class FrameDetection:
     raw_hand_count: int                        # Hands directly detected in this frame
     bbox: Optional[Tuple[int, int, int, int]]  # (x1, y1, x2, y2) covering detected hands
     annotated: np.ndarray                      # Frame copy with landmarks drawn
+    landmarks_2d: Optional[List[List[List[float]]]] = None  # Normalized (x, y) 21-pt skeletons for UI overlay
 
 
 class HandTracker:
@@ -162,6 +163,7 @@ class HandTracker:
         results = self._hands.process(rgb)
 
         detected_hands: List[np.ndarray] = []
+        landmarks_2d: List[List[List[float]]] = []
         xs, ys = [], []
         raw_count = 0
 
@@ -174,6 +176,9 @@ class HandTracker:
                     dtype=np.float32,
                 )
                 detected_hands.append(coords)
+                landmarks_2d.append(
+                    [[round(float(lm.x), 4), round(float(lm.y), 4)] for lm in hand_lms.landmark]
+                )
 
                 for lm in hand_lms.landmark:
                     xs.append(int(lm.x * w))
@@ -234,6 +239,7 @@ class HandTracker:
             raw_hand_count=raw_count,
             bbox=bbox,
             annotated=annotated,
+            landmarks_2d=landmarks_2d,
         )
 
     def close(self) -> None:
