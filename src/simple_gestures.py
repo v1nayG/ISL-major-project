@@ -19,6 +19,7 @@ SIMPLE_WORD_LABELS: List[str] = [
     "THANK_YOU",
     "GOOD",
     "BAD",
+    "OK",
     "ALRIGHT",
     "PLEASE",
     "COME_HERE",
@@ -40,6 +41,7 @@ SIMPLE_WORD_HINTS: Dict[str, str] = {
     "THANK_YOU": "Peace sign (V)",
     "GOOD": "L-shape (thumb + index up)",
     "BAD": "Thumbs DOWN",
+    "OK": "Thumbs UP",
     "ALRIGHT": "OK circle + 3 fingers up",
     "PLEASE": "1 finger up (index only)",
     "COME_HERE": "4 fingers fold/unfold (thumb still)",
@@ -234,12 +236,14 @@ def _classify_hands_static(hands: List[dict]) -> np.ndarray:
         scores[idx["GOOD"]] = 0.95
     elif ix and not md and not rg and not pk and not th:
         scores[idx["PLEASE"]] = 0.94
+    elif h["four_curled"] and h["thumb_up"]:
+        scores[idx["OK"]] = 0.96
     elif h["four_curled"] and h["thumb_down"]:
         scores[idx["BAD"]] = 0.96
     elif h["four_curled"] and h["hand_upright"] and h["thumb_tucked_for_stop"] and (not h["thumb_up"]) and (not h["thumb_down"]):
         scores[idx["STOP"]] = 0.92
     else:
-        # Transitional / neutral (e.g. plain thumbs-up) -> won't misfire!
+        # Transitional / neutral -> won't misfire!
         return np.full(n, 1.0 / n, dtype=np.float32)
 
     return scores / scores.sum()

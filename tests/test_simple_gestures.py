@@ -102,6 +102,7 @@ CASES = [
     ("THANK_YOU", [_build_synthetic_hand("curled", True, True, False, False)]),
     ("GOOD", [_build_synthetic_hand("out", True, False, False, False)]),
     ("BAD", [_build_synthetic_hand("down", False, False, False, False)]),
+    ("OK", [_build_synthetic_hand("up", False, False, False, False)]),
     ("ALRIGHT", [_build_synthetic_hand("ok", False, True, True, True)]),
     ("PLEASE", [_build_synthetic_hand("curled", True, False, False, False)]),
     ("HELP", [_build_synthetic_hand("out", True, False, False, True)]),
@@ -168,11 +169,12 @@ def test_come_here_beckon_wave_detected():
     assert float(last_probs[idx]) >= 0.75
 
 
-def test_plain_thumbs_up_does_not_collide_with_stop_bad_or_good():
+def test_ok_thumbs_up_does_not_collide_with_stop_bad_or_good():
     hand = _build_synthetic_hand("up", False, False, False, False)
     probs = classify_simple_word([hand], aspect=4.0 / 3.0)
     assert probs is not None
-    assert float(np.max(probs)) < 0.50
+    assert SIMPLE_WORD_LABELS[int(np.argmax(probs))] == "OK"
+    assert float(np.max(probs)) >= 0.75
 
 
 def test_home_and_pleased_never_collide():

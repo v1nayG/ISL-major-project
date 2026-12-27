@@ -10,9 +10,13 @@ export interface SignLanguageSpec {
   name: string;
   short: string;
   has_static: boolean;
+  has_letters?: boolean;
+  has_numbers?: boolean;
   has_dynamic: boolean;
   default_output_lang: string;
   static_labels: string[];
+  letter_labels?: string[];
+  number_labels?: string[];
   dynamic_labels: string[];
 }
 

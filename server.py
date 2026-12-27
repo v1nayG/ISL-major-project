@@ -109,6 +109,36 @@ def _read_labels(path: Optional[Path]) -> List[str]:
         return []
 
 
+def _is_digit_label(label: str) -> bool:
+    return str(label).strip().isdigit()
+
+
+def _filter_static_probs(
+    probs: np.ndarray,
+    labels: List[str],
+    subset: str,
+) -> Tuple[np.ndarray, List[str]]:
+    """Restrict static model probabilities to letters-only or numbers-only and renormalize."""
+    if subset == "letters":
+        keep = [i for i, lbl in enumerate(labels) if not _is_digit_label(lbl)]
+    elif subset == "numbers":
+        keep = [i for i, lbl in enumerate(labels) if _is_digit_label(lbl)]
+    else:
+        return np.asarray(probs, dtype=np.float32), list(labels)
+
+    if not keep:
+        return np.zeros(0, dtype=np.float32), []
+
+    sub_labels = [labels[i] for i in keep]
+    sub_probs = np.asarray(probs, dtype=np.float32)[keep]
+    total = float(np.sum(sub_probs))
+    if total > 1e-8:
+        sub_probs = sub_probs / total
+    else:
+        sub_probs = np.zeros_like(sub_probs)
+    return sub_probs, sub_labels
+
+
 def _check_ml_available() -> bool:
     try:
         import cv2  # noqa: F401
@@ -162,15 +192,22 @@ async def api_overview(request: Request) -> JSONResponse:
     available = config.get_available_sign_languages()
     sign_languages = []
     for key, spec in available.items():
+        static_labels = _read_labels(spec.get("static_labels"))
+        letter_labels = [lbl for lbl in static_labels if not _is_digit_label(lbl)]
+        number_labels = [lbl for lbl in static_labels if _is_digit_label(lbl)]
         sign_languages.append(
             {
                 "key": key,
                 "name": spec["name"],
                 "short": spec["short"],
                 "has_static": spec["has_static"],
+                "has_letters": bool(spec["has_static"] and letter_labels),
+                "has_numbers": bool(spec["has_static"] and number_labels),
                 "has_dynamic": spec["has_dynamic"],
                 "default_output_lang": spec["default_output_lang"],
-                "static_labels": _read_labels(spec.get("static_labels")),
+                "static_labels": static_labels,
+                "letter_labels": letter_labels,
+                "number_labels": number_labels,
                 "dynamic_labels": _read_labels(spec.get("dynamic_labels")),
             }
         )
@@ -297,12 +334,12 @@ def _get_models_for(sign_lang: str, mode: str):
 
     s_model, s_labels = None, []
     d_model, d_labels = None, []
-    if spec["has_static"] and mode in ("auto", "static"):
+    if spec["has_static"] and mode in ("auto", "static", "letters", "numbers"):
         key = f"{sign_lang}:static"
         if key not in _MODEL_CACHE:
             _MODEL_CACHE[key] = load_trained_model(spec["static_model"], spec["static_labels"], fast=True)
         s_model, s_labels = _MODEL_CACHE[key]
-    if spec["has_dynamic"] and mode in ("auto", "dynamic"):
+    if spec["has_dynamic"] and mode in ("auto", "dynamic_ml"):
         key = f"{sign_lang}:dynamic"
         if key not in _MODEL_CACHE:
             _MODEL_CACHE[key] = load_trained_model(spec["dynamic_model"], spec["dynamic_labels"], fast=True)
@@ -333,6 +370,8 @@ async def ws_recognize(websocket: WebSocket) -> None:
     word_tracker = SimpleWordTracker()
     seq_buf = SequenceBuffer(seq_len=config.SEQ_LEN, feature_dim=config.FEATURE_DIM)
     s_smoother: Optional[PredictionSmoother] = None
+    l_smoother: Optional[PredictionSmoother] = None
+    n_smoother: Optional[PredictionSmoother] = None
     d_smoother: Optional[PredictionSmoother] = None
     w_smoother = PredictionSmoother(
         labels=SIMPLE_WORD_LABELS,
@@ -343,28 +382,32 @@ async def ws_recognize(websocket: WebSocket) -> None:
     )
     cur_cfg: Tuple[str, str, float, float] = ("", "", -1.0, -1.0)
     cached_models = (None, [], None, [])
-    # Pre-warm default ISL models immediately on connect so frame 1 is instant
+    # Pre-warm default ISL static model immediately on connect so frame 1 is instant
     try:
-        cached_models = await asyncio.to_thread(_get_models_for, "isl", "auto")
+        cached_models = await asyncio.to_thread(_get_models_for, "isl", "letters")
     except Exception:
         pass
 
     def _process_frame(msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        nonlocal s_smoother, d_smoother, w_smoother, cur_cfg, cached_models
+        nonlocal s_smoother, l_smoother, n_smoother, d_smoother, w_smoother, cur_cfg, cached_models
         t0 = time.perf_counter()
         b64_frame = msg.get("frame", "")
         sign_lang = str(msg.get("sign_lang", "isl"))
         output_lang = str(msg.get("output_lang", "hi"))
-        mode = str(msg.get("mode", "auto"))
+        mode = str(msg.get("mode", "letters"))
         conf_th = float(msg.get("conf_th", config.CONF_THRESHOLD))
         dwell_s = float(msg.get("dwell_s", config.DWELL_SECONDS))
 
         if cur_cfg[:2] != (sign_lang, mode):
             cached_models = _get_models_for(sign_lang, mode)
         s_model, s_labels, d_model, d_labels = cached_models
+        letter_labels = [lbl for lbl in s_labels if not _is_digit_label(lbl)]
+        number_labels = [lbl for lbl in s_labels if _is_digit_label(lbl)]
 
         if cur_cfg != (sign_lang, mode, conf_th, dwell_s):
             s_smoother = PredictionSmoother(labels=s_labels, conf_threshold=conf_th, dwell_seconds=dwell_s)
+            l_smoother = PredictionSmoother(labels=letter_labels, conf_threshold=conf_th, dwell_seconds=dwell_s)
+            n_smoother = PredictionSmoother(labels=number_labels, conf_threshold=conf_th, dwell_seconds=dwell_s)
             d_smoother = PredictionSmoother(
                 labels=d_labels,
                 alpha=0.50,
@@ -422,11 +465,15 @@ async def ws_recognize(websocket: WebSocket) -> None:
             word_tracker.update(None)
             if s_smoother:
                 s_smoother.reset()
+            if l_smoother:
+                l_smoother.reset()
+            if n_smoother:
+                n_smoother.reset()
             if d_smoother:
                 d_smoother.reset()
             w_smoother.reset()
         elif mode == "dynamic":
-            # Instant geometric detector for 18 easy demo words (incl. animated COME_HERE)
+            # Instant geometric detector for 19 easy demo words (incl. OK & animated COME_HERE)
             h_img, w_img = frame.shape[:2]
             aspect = float(w_img) / max(float(h_img), 1.0)
             probs = word_tracker.update(det.landmarks_2d, aspect=aspect)
@@ -446,6 +493,41 @@ async def ws_recognize(websocket: WebSocket) -> None:
                         word_tracker.reset()
         elif s_model is None and d_model is None:
             status = "Tracking active (no trained model)"
+        elif mode == "letters" and s_model is not None and l_smoother is not None:
+            if not letter_labels:
+                status = "No letter model for this language"
+            else:
+                raw_probs = _predict(s_model, det.features.reshape(1, -1))
+                probs, _ = _filter_static_probs(raw_probs, s_labels, "letters")
+                res = l_smoother.update(probs, now)
+                top_k = _format_top(res.top_k)
+                progress = res.progress
+                label = res.label
+                confidence = res.confidence
+                localized_label = translate_sign(res.label, lang=output_lang) if res.label else None
+                status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Show a letter sign"
+                if res.committed:
+                    committed_raw = res.committed
+                    committed_translated = translate_sign(res.committed, lang=output_lang)
+                    committed_is_word = False
+        elif mode == "numbers" and s_model is not None and n_smoother is not None:
+            if not number_labels:
+                n_smoother.reset()
+                status = "No number model for this language"
+            else:
+                raw_probs = _predict(s_model, det.features.reshape(1, -1))
+                probs, _ = _filter_static_probs(raw_probs, s_labels, "numbers")
+                res = n_smoother.update(probs, now)
+                top_k = _format_top(res.top_k)
+                progress = res.progress
+                label = res.label
+                confidence = res.confidence
+                localized_label = translate_sign(res.label, lang=output_lang) if res.label else None
+                status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Show a number sign (1-9)"
+                if res.committed:
+                    committed_raw = res.committed
+                    committed_translated = translate_sign(res.committed, lang=output_lang)
+                    committed_is_word = False
         elif mode == "static" and s_model is not None and s_smoother is not None:
             probs = _predict(s_model, det.features.reshape(1, -1))
             res = s_smoother.update(probs, now)

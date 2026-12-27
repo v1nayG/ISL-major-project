@@ -10,17 +10,19 @@ All visual reference photos are stored locally in [`frontend/public/guides/isl/`
 
 ---
 
-## 1. Letters Mode (`mode = "static"`) — What the ML Model Recognizes
+## 1. Letters Mode (`mode = "letters"`) & Numbers Mode (`mode = "numbers"`)
 
-**Coded rules (`config.py` + `server.py`):**
-- **Labels:** 35 classes total — `1`–`9` and `A`–`Z` (`models/static_labels.json`).
+**Separated modes (`server.py` + `StudioPage.tsx`):**
+- **`Letters` mode (`mode = "letters"`):** Filters the static model output strictly to letters only (**26 classes `A`–`Z`** for ISL/ASL, **43 Devanagari chars** for Marathi) and renormalizes probabilities across letter classes only.
+- **`Numbers` mode (`mode = "numbers"`):** Filters the ISL static model output strictly to digits only (**9 classes `1`–`9`**) and renormalizes probabilities across digit classes only — preventing collisions with `I`, `V`, `W`, `F`, `L`, `O`.
 - **Confidence threshold:** `>= 0.65` (`65%`, adjustable via **Tuning** slider).
 - **Smoothing (`EMA_ALPHA`):** `0.55`.
 - **Hold to commit (`DWELL_SECONDS`):** `0.45 s` steady hold.
-- **Cooldown:** `0.85 s` before the exact same letter can repeat.
+- **Cooldown:** `0.85 s` before the exact same sign can repeat.
 - **Output behavior:**
-  - Letters **`A`–`Z`** output the exact English capital letter in all languages (and join together when fingerspelling).
-  - Digits **`1`–`9`** translate into the word in your selected Voice Language.
+  - Letters **`A`–`Z`** join directly when fingerspelling.
+  - Digits **`1`–`9`** join directly as numbers and translate when spoken.
+  - Legacy combined `mode = "static"` and `mode = "auto"` remain supported by the backend API.
 
 ### A–Z Alphabets (Exact Hand Shapes From Training Images)
 
@@ -69,7 +71,7 @@ All visual reference photos are stored locally in [`frontend/public/guides/isl/`
 
 ---
 
-## 2. Words Mode (`mode = "dynamic"`) — 18 Collision-Free Easy Gestures
+## 2. Words Mode (`mode = "dynamic"`) — 19 Collision-Free Easy Gestures
 
 Words mode now runs our **instant 21-point geometric detector** (`src/simple_gestures.py`) — zero 30-frame buffer waiting, works with left or right hand, mirrored or unflipped, and translates + speaks across all 6 languages (`hi`, `mr`, `kn`, `ta`, `te`, `en`).
 
@@ -79,7 +81,8 @@ Words mode now runs our **instant 21-point geometric detector** (`src/simple_ges
 | 2 | **`THANK_YOU`** | 1 | Peace sign (`V`) | Index + middle up only | धन्यवाद | धन्यवाद | ಧನ್ಯವಾದಗಳು | நன்றி | ధన్యవాదాలు |
 | 3 | **`GOOD`** | 1 | **`L`-shape** | Thumb + index up (moved off thumbs-up) | अच्छा | चांगले | ಒಳ್ಳೆಯದು | நல்லது | మంచిది |
 | 4 | **`BAD`** | 1 | **Thumbs DOWN** | Point thumb clearly down below knuckles | बुरा | वाईट | ಕೆಟ್ಟದು | கெட்டது | చెడ్డది |
-| 5 | **`ALRIGHT`** | 1 | **OK circle** | Thumb + index touching, other 3 up | ठीक है | ठीक आहे | ಸರಿ | சரி | సరే |
+| 5 | **`OK`** | 1 | **Thumbs UP** | Point thumb clearly up above knuckles | ठीक है | ठीक आहे | ಸರಿ | சரி | సరే |
+| 6 | **`ALRIGHT`** | 1 | **OK circle** | Thumb + index touching, other 3 up | ठीक है | ठीक आहे | ಸರಿ | சரி | సరే |
 | 6 | **`PLEASE`** | 1 | **1 finger up** | Index only, thumb tucked in | कृपया | कृपया | ದಯವಿಟ್ಟು | தயவுசெய்து | దయచేసి |
 | 7 | **`COME_HERE`** | 1 | **Beckoning wave** | **4 fingers fold & unfold together, thumb still** | यहाँ आइए | इथे या | ಇಲ್ಲಿ ಬನ್ನಿ | இங்கே வாருங்கள் | ఇక్కడికి రండి |
 | 8 | **`HELP`** | 1 | **ILY** | Thumb + index + pinky up | मदद | मदत | ಸಹಾಯ | உதவி | సహాయం |
@@ -95,7 +98,7 @@ Words mode now runs our **instant 21-point geometric detector** (`src/simple_ges
 | 18 | **`HOME`** | **2** | **Acute-angle Roof (`/\`)** | **Both hands tilted inward (`25°–125°` apex), fingertips touching above, wrists apart below** | घर | घर | ಮನೆ | வீடு | ఇల్లు |
 
 > **Built-in collision guards:**
-> - **Plain thumbs-up** is intentionally ignored so it never triggers `GOOD`, `BAD`, or `STOP`.
+> - **Thumbs UP (`OK`) vs `STOP` vs `BAD`:** `OK` requires thumb clearly above knuckles; `BAD` requires thumb clearly below knuckles; `STOP` requires an upright fist with thumb tucked.
 > - **`HOME` vs `PLEASED`:** `HOME` checks first for true acute-angle roof geometry (both hands angled inward `25°–125°`, fingertips close at top apex, wrists wider apart below); `PLEASED` requires parallel vertical Namaste (`< 28°`, both wrists AND palms close together).
 > - **`STOP` vs `BAD`:** `BAD` requires a strict downward thumb below the knuckles; `STOP` requires an upright fist with knuckles above the wrist.
 

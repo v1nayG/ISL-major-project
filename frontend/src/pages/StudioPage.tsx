@@ -42,6 +42,7 @@ const EASY_WORD_GUIDE: { word: string; cue: string }[] = [
   { word: 'THANK_YOU', cue: 'Peace sign (V)' },
   { word: 'GOOD', cue: 'L-shape (thumb + index)' },
   { word: 'BAD', cue: 'Thumbs DOWN' },
+  { word: 'OK', cue: 'Thumbs UP' },
   { word: 'ALRIGHT', cue: 'OK circle + 3 up' },
   { word: 'PLEASE', cue: '1 finger up (index)' },
   { word: 'COME_HERE', cue: '4 fingers wave, thumb still' },
@@ -155,7 +156,7 @@ function WaveformIcon() {
 export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps) {
   const [signLang, setSignLang] = useState<string>('isl');
   const [outputLang, setOutputLang] = useState<string>('hi');
-  const [mode, setMode] = useState<string>('auto');
+  const [mode, setMode] = useState<string>('letters');
   const [autoSpeak, setAutoSpeak] = useState<boolean>(true);
   const [showTuning, setShowTuning] = useState<boolean>(false);
   const [showGuide, setShowGuide] = useState<boolean>(false);
@@ -454,12 +455,21 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
   ];
 
   const curSpec = signLanguages.find((s) => s.key === signLang) ?? signLanguages[0];
+  const letterLabels =
+    curSpec?.letter_labels ??
+    (curSpec?.static_labels ?? []).filter((lbl) => !/^\d+$/.test(lbl));
+  const numberLabels =
+    curSpec?.number_labels ??
+    (curSpec?.static_labels ?? []).filter((lbl) => /^\d+$/.test(lbl));
+  const hasLetters = curSpec?.has_letters ?? curSpec?.has_static;
+  const hasNumbers = curSpec?.has_numbers ?? numberLabels.length > 0;
+
   const modeOptions: { value: string; label: string }[] = [];
-  if (curSpec?.has_static && curSpec?.has_dynamic) {
-    modeOptions.push({ value: 'auto', label: 'Auto' });
+  if (hasLetters) {
+    modeOptions.push({ value: 'letters', label: 'Letters' });
   }
-  if (curSpec?.has_static) {
-    modeOptions.push({ value: 'static', label: 'Letters' });
+  if (hasNumbers) {
+    modeOptions.push({ value: 'numbers', label: 'Numbers' });
   }
   if (curSpec?.has_dynamic) {
     modeOptions.push({ value: 'dynamic', label: 'Words' });
@@ -521,8 +531,8 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                   </span>
                 </div>
                 <p className="mt-2 max-w-xl text-sm text-neutral-500 sm:text-base">
-                  Show letters or word gestures to your camera, or tap any sign below to
-                  translate and speak instantly.
+                  Choose Letters (A–Z), Numbers (1–9), or Words so gestures never collide, or tap
+                  any sign below to translate and speak instantly.
                 </p>
               </div>
 
@@ -538,7 +548,17 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                       const spec = signLanguages.find((s) => s.key === next);
                       if (spec) {
                         setOutputLang(spec.default_output_lang);
-                        setMode(spec.has_dynamic ? 'auto' : 'static');
+                        const specHasLetters = spec.has_letters ?? spec.has_static;
+                        const specHasNumbers =
+                          spec.has_numbers ??
+                          (spec.static_labels ?? []).some((lbl) => /^\d+$/.test(lbl));
+                        if (specHasLetters) {
+                          setMode('letters');
+                        } else if (specHasNumbers) {
+                          setMode('numbers');
+                        } else if (spec.has_dynamic) {
+                          setMode('dynamic');
+                        }
                       }
                     }}
                     className="h-9 cursor-pointer appearance-none rounded-full bg-neutral-100 py-0 pr-8 pl-3.5 text-xs font-semibold leading-none text-[#030712] outline-none transition hover:bg-neutral-200/70"
@@ -731,12 +751,46 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                 </div>
               </div>
 
+              {/* Live Numbers Cheat Sheet when Numbers mode is active */}
+              {mode === 'numbers' && numberLabels.length > 0 && (
+                <div className="mt-2.5 rounded-[16px] border border-sky-200/80 bg-sky-50/70 p-3.5">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-[11px] font-semibold tracking-wider text-sky-800 uppercase">
+                      Numbers Mode — Digits Only ({numberLabels[0]}–{numberLabels[numberLabels.length - 1]})
+                    </span>
+                    <span className="text-[10px] text-sky-700">
+                      Letters disabled · no collisions with I, V, W, F
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-9">
+                    {numberLabels.map((digit) => (
+                      <button
+                        key={digit}
+                        type="button"
+                        onClick={() => commitToken(digit, false)}
+                        className="flex cursor-pointer flex-col items-center overflow-hidden rounded-xl border border-sky-200/80 bg-white transition hover:border-sky-500"
+                      >
+                        <img
+                          src={`/guides/${signLang}/${encodeURIComponent(digit)}.jpg`}
+                          alt={`Number ${digit}`}
+                          loading="lazy"
+                          className="aspect-square w-full object-cover"
+                        />
+                        <span className="py-1 font-mono-tabular text-xs font-semibold text-[#030712]">
+                          {digit}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Live Easy Words Cheat Sheet when Words mode is active */}
               {mode === 'dynamic' && (
                 <div className="mt-2.5 rounded-[16px] border border-emerald-200/80 bg-emerald-50/70 p-3.5">
                   <div className="mb-2 flex items-center justify-between">
                     <span className="text-[11px] font-semibold tracking-wider text-emerald-800 uppercase">
-                      Easy Words Cheat Sheet — Instant Detection (18 gestures)
+                      Easy Words Cheat Sheet — Instant Detection (19 gestures)
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-4">
@@ -819,21 +873,33 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
               {/* Expandable Visual Sign Reference Guide */}
               {showGuide && (() => {
                 const activeSpec = signLanguages.find((s) => s.key === signLang);
-                const labels = activeSpec?.static_labels ?? [];
+                const labels =
+                  mode === 'numbers'
+                    ? numberLabels
+                    : mode === 'letters'
+                      ? letterLabels
+                      : activeSpec?.static_labels ?? [];
+                const sectionTitle =
+                  mode === 'numbers'
+                    ? 'Number Signs'
+                    : mode === 'letters'
+                      ? 'Letter Signs'
+                      : 'Reference Signs';
                 return (
                   <div className="mt-2.5 rounded-[16px] bg-white p-4">
                     <div className="mb-3 flex items-center justify-between">
                       <span className="text-xs font-semibold text-[#030712]">
-                        {activeSpec?.name ?? signLang.toUpperCase()} — Reference Signs
+                        {activeSpec?.name ?? signLang.toUpperCase()} — {sectionTitle}
                       </span>
                       <span className="text-[11px] text-neutral-500">
                         {labels.length} signs · 1-hand works Left or Right
                       </span>
                     </div>
                     <div className="grid max-h-72 grid-cols-5 gap-2 overflow-y-auto pr-1 sm:grid-cols-7">
-                      {labels.map((lbl, idx) => {
+                      {labels.map((lbl) => {
+                        const origIdx = (activeSpec?.static_labels ?? []).indexOf(lbl);
                         const isAscii = /^[\x00-\x7F]+$/.test(lbl);
-                        const file = isAscii ? lbl : String(idx).padStart(2, '0');
+                        const file = isAscii ? lbl : String(origIdx >= 0 ? origIdx : 0).padStart(2, '0');
                         return (
                           <div
                             key={`${signLang}-${lbl}`}
@@ -999,16 +1065,27 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
-                  {quickWords.map((raw) => (
-                    <button
-                      key={raw}
-                      type="button"
-                      onClick={() => commitToken(raw, true)}
-                      className="cursor-pointer rounded-full border border-neutral-200/90 bg-neutral-50/70 px-3 py-1 text-xs font-medium text-neutral-700 transition hover:border-[#030712] hover:bg-[#030712] hover:text-white"
-                    >
-                      {raw.replace(/_/g, ' ')}
-                    </button>
-                  ))}
+                  {mode === 'numbers' && numberLabels.length > 0
+                    ? numberLabels.map((digit) => (
+                        <button
+                          key={digit}
+                          type="button"
+                          onClick={() => commitToken(digit, false)}
+                          className="cursor-pointer rounded-full border border-sky-200/90 bg-sky-50/70 px-3.5 py-1 font-mono-tabular text-xs font-semibold text-sky-900 transition hover:border-[#030712] hover:bg-[#030712] hover:text-white"
+                        >
+                          {digit}
+                        </button>
+                      ))
+                    : quickWords.map((raw) => (
+                        <button
+                          key={raw}
+                          type="button"
+                          onClick={() => commitToken(raw, true)}
+                          className="cursor-pointer rounded-full border border-neutral-200/90 bg-neutral-50/70 px-3 py-1 text-xs font-medium text-neutral-700 transition hover:border-[#030712] hover:bg-[#030712] hover:text-white"
+                        >
+                          {raw.replace(/_/g, ' ')}
+                        </button>
+                      ))}
                 </div>
 
                 <div className="mt-3 flex gap-2">
