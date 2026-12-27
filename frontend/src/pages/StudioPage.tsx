@@ -90,6 +90,7 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
   const [camRunning, setCamRunning] = useState<boolean>(false);
   const [camError, setCamError] = useState<string | null>(null);
   const [fps, setFps] = useState<number>(0);
+  const [latencyMs, setLatencyMs] = useState<number>(0);
   const [handCount, setHandCount] = useState<number>(0);
   const [liveStatus, setLiveStatus] = useState<string>('Idle');
   const [progress, setProgress] = useState<number>(0);
@@ -105,6 +106,9 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
   const streamRef = useRef<MediaStream | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const timerRef = useRef<number | null>(null);
+  const inFlightRef = useRef<boolean>(false);
+  const runningRef = useRef<boolean>(false);
+  const rafRef = useRef<number | null>(null);
   const lastFrameTimeRef = useRef<number>(performance.now());
 
   const cfgRef = useRef({ signLang, outputLang, mode, confTh, dwellS, autoSpeak, voiceRate });
@@ -170,6 +174,12 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
   );
 
   const stopCamera = useCallback(() => {
+    runningRef.current = false;
+    inFlightRef.current = false;
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
@@ -188,6 +198,7 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
     setCamRunning(false);
     setLiveStatus('Idle');
     setFps(0);
+    setLatencyMs(0);
     setHandCount(0);
     setProgress(0);
   }, []);
@@ -200,6 +211,8 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
         audio: false,
       });
       streamRef.current = stream;
+      runningRef.current = true;
+      inFlightRef.current = false;
       setCamRunning(true);
       setLiveStatus('Starting camera...');
 
@@ -207,7 +220,55 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
       const ws = new WebSocket(`${proto}//${window.location.host}/ws/recognize`);
       wsRef.current = ws;
 
+      const CAPTURE_W = 320;
+      const CAPTURE_H = 240;
+
+      const sendNextFrame = () => {
+        if (!runningRef.current || inFlightRef.current) return;
+        const video = videoRef.current;
+        const canvas = canvasRef.current;
+        if (!video || !canvas || video.readyState < 2 || ws.readyState !== WebSocket.OPEN) {
+          rafRef.current = window.requestAnimationFrame(sendNextFrame);
+          return;
+        }
+        // Only resize backing store once to avoid expensive GPU/CPU reallocation every frame
+        if (canvas.width !== CAPTURE_W || canvas.height !== CAPTURE_H) {
+          canvas.width = CAPTURE_W;
+          canvas.height = CAPTURE_H;
+        }
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.save();
+        ctx.scale(-1, 1);
+        ctx.drawImage(video, -CAPTURE_W, 0, CAPTURE_W, CAPTURE_H);
+        ctx.restore();
+        const b64 = canvas.toDataURL('image/jpeg', 0.58);
+        const cfg = cfgRef.current;
+        inFlightRef.current = true;
+        ws.send(
+          JSON.stringify({
+            frame: b64,
+            sign_lang: cfg.signLang,
+            output_lang: cfg.outputLang,
+            mode: cfg.mode,
+            conf_th: cfg.confTh,
+            dwell_s: cfg.dwellS,
+          }),
+        );
+      };
+
+      ws.onopen = () => {
+        lastFrameTimeRef.current = performance.now();
+        rafRef.current = window.requestAnimationFrame(sendNextFrame);
+      };
+
       ws.onmessage = (ev) => {
+        inFlightRef.current = false;
+        const now = performance.now();
+        const dt = Math.max((now - lastFrameTimeRef.current) / 1000, 0.001);
+        lastFrameTimeRef.current = now;
+        setFps((prev) => (prev > 0 ? prev * 0.75 + (1 / dt) * 0.25 : 1 / dt));
+
         try {
           const data = JSON.parse(ev.data);
           if (data.ml_available === false) {
@@ -218,6 +279,9 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
           setProgress(data.progress ?? 0);
           setTopK(data.top_k ?? []);
           setLiveStatus(data.status ?? 'Tracking');
+          if (typeof data.latency_ms === 'number') {
+            setLatencyMs(data.latency_ms);
+          }
 
           if (data.committed_raw) {
             commitToken(data.committed_raw, Boolean(data.committed_is_word));
@@ -225,6 +289,14 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
         } catch {
           // ignore malformed packet
         }
+        // Immediately request the freshest frame once the server responds (zero queue delay!)
+        if (runningRef.current) {
+          rafRef.current = window.requestAnimationFrame(sendNextFrame);
+        }
+      };
+
+      ws.onerror = () => {
+        inFlightRef.current = false;
       };
 
       requestAnimationFrame(() => {
@@ -233,40 +305,6 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
           videoRef.current.play().catch(() => {});
         }
       });
-
-      timerRef.current = window.setInterval(() => {
-        const video = videoRef.current;
-        const canvas = canvasRef.current;
-        if (!video || !canvas || video.readyState < 2) return;
-
-        const now = performance.now();
-        const dt = Math.max((now - lastFrameTimeRef.current) / 1000, 0.001);
-        lastFrameTimeRef.current = now;
-        setFps((prev) => (prev > 0 ? prev * 0.8 + (1 / dt) * 0.2 : 1 / dt));
-
-        if (ws.readyState === WebSocket.OPEN) {
-          const ctx = canvas.getContext('2d');
-          if (!ctx) return;
-          canvas.width = 480;
-          canvas.height = 360;
-          ctx.save();
-          ctx.scale(-1, 1);
-          ctx.drawImage(video, -480, 0, 480, 360);
-          ctx.restore();
-          const b64 = canvas.toDataURL('image/jpeg', 0.72);
-          const cfg = cfgRef.current;
-          ws.send(
-            JSON.stringify({
-              frame: b64,
-              sign_lang: cfg.signLang,
-              output_lang: cfg.outputLang,
-              mode: cfg.mode,
-              conf_th: cfg.confTh,
-              dwell_s: cfg.dwellS,
-            }),
-          );
-        }
-      }, 90);
     } catch (err) {
       setCamError(
         err instanceof Error
@@ -481,7 +519,8 @@ export function StudioPage({ overview, activeTab, onTabChange }: StudioPageProps
                     <div className="absolute top-3.5 right-3.5 left-3.5 flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-2 rounded-full border border-white/40 bg-white/85 px-3 py-1.5 font-mono-tabular text-[11px] font-medium text-[#030712] shadow-sm backdrop-blur-md">
                         <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
-                        {fps > 0 ? `${fps.toFixed(1)} FPS` : 'Live'} · {handCount} hands
+                        {fps > 0 ? `${fps.toFixed(1)} FPS` : 'Live'}
+                        {latencyMs > 0 ? ` · ${latencyMs.toFixed(0)}ms` : ''} · {handCount} hands
                       </span>
 
                       <button

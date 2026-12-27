@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -280,13 +281,16 @@ async def api_tts(request: Request) -> Response:
 # ── Live Webcam WebSocket (CV + ML when installed) ───────────────────────────
 
 _MODEL_CACHE: Dict[str, Any] = {}
+_AVAIL_CACHE: Optional[Dict[str, Any]] = None
 
 
 def _get_models_for(sign_lang: str, mode: str):
+    global _AVAIL_CACHE
     from src.models import load_trained_model
 
-    available = config.get_available_sign_languages()
-    spec = available.get(sign_lang)
+    if _AVAIL_CACHE is None:
+        _AVAIL_CACHE = config.get_available_sign_languages()
+    spec = _AVAIL_CACHE.get(sign_lang)
     if not spec:
         return None, [], None, []
 
@@ -295,12 +299,12 @@ def _get_models_for(sign_lang: str, mode: str):
     if spec["has_static"] and mode in ("auto", "static"):
         key = f"{sign_lang}:static"
         if key not in _MODEL_CACHE:
-            _MODEL_CACHE[key] = load_trained_model(spec["static_model"], spec["static_labels"])
+            _MODEL_CACHE[key] = load_trained_model(spec["static_model"], spec["static_labels"], fast=True)
         s_model, s_labels = _MODEL_CACHE[key]
     if spec["has_dynamic"] and mode in ("auto", "dynamic"):
         key = f"{sign_lang}:dynamic"
         if key not in _MODEL_CACHE:
-            _MODEL_CACHE[key] = load_trained_model(spec["dynamic_model"], spec["dynamic_labels"])
+            _MODEL_CACHE[key] = load_trained_model(spec["dynamic_model"], spec["dynamic_labels"], fast=True)
         d_model, d_labels = _MODEL_CACHE[key]
     return s_model, s_labels, d_model, d_labels
 
@@ -329,72 +333,105 @@ async def ws_recognize(websocket: WebSocket) -> None:
     s_smoother: Optional[PredictionSmoother] = None
     d_smoother: Optional[PredictionSmoother] = None
     cur_cfg: Tuple[str, str, float, float] = ("", "", -1.0, -1.0)
-
+    cached_models = (None, [], None, [])
+    # Pre-warm default ISL models immediately on connect so frame 1 is instant
     try:
-        while True:
-            raw = await websocket.receive_text()
-            msg = json.loads(raw)
-            b64_frame = msg.get("frame", "")
-            sign_lang = str(msg.get("sign_lang", "isl"))
-            output_lang = str(msg.get("output_lang", "hi"))
-            mode = str(msg.get("mode", "auto"))
-            conf_th = float(msg.get("conf_th", config.CONF_THRESHOLD))
-            dwell_s = float(msg.get("dwell_s", config.DWELL_SECONDS))
+        cached_models = await asyncio.to_thread(_get_models_for, "isl", "auto")
+    except Exception:
+        pass
 
-            s_model, s_labels, d_model, d_labels = _get_models_for(sign_lang, mode)
-            if cur_cfg != (sign_lang, mode, conf_th, dwell_s):
-                s_smoother = PredictionSmoother(labels=s_labels, conf_threshold=conf_th, dwell_seconds=dwell_s)
-                d_smoother = PredictionSmoother(
-                    labels=d_labels,
-                    alpha=0.50,
-                    conf_threshold=max(0.65, conf_th - 0.05),
-                    dwell_seconds=min(0.35, dwell_s),
-                    cooldown_seconds=1.4,
-                )
-                seq_buf.reset()
-                cur_cfg = (sign_lang, mode, conf_th, dwell_s)
+    def _process_frame(msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        nonlocal s_smoother, d_smoother, cur_cfg, cached_models
+        t0 = time.perf_counter()
+        b64_frame = msg.get("frame", "")
+        sign_lang = str(msg.get("sign_lang", "isl"))
+        output_lang = str(msg.get("output_lang", "hi"))
+        mode = str(msg.get("mode", "auto"))
+        conf_th = float(msg.get("conf_th", config.CONF_THRESHOLD))
+        dwell_s = float(msg.get("dwell_s", config.DWELL_SECONDS))
 
-            if "," in b64_frame:
-                b64_frame = b64_frame.split(",", 1)[1]
-            img_bytes = base64.b64decode(b64_frame)
-            arr = np.frombuffer(img_bytes, dtype=np.uint8)
-            frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-            if frame is None:
-                continue
+        if cur_cfg[:2] != (sign_lang, mode):
+            cached_models = _get_models_for(sign_lang, mode)
+        s_model, s_labels, d_model, d_labels = cached_models
 
-            det = tracker.process(frame, draw=False)
-            now = time.perf_counter()
-            status = "No hand detected"
-            top_k: List[Dict[str, Any]] = []
-            progress = 0.0
-            label = None
-            localized_label = None
-            confidence = 0.0
-            committed_raw = None
-            committed_translated = None
-            committed_is_word = False
+        if cur_cfg != (sign_lang, mode, conf_th, dwell_s):
+            s_smoother = PredictionSmoother(labels=s_labels, conf_threshold=conf_th, dwell_seconds=dwell_s)
+            d_smoother = PredictionSmoother(
+                labels=d_labels,
+                alpha=0.50,
+                conf_threshold=max(0.65, conf_th - 0.05),
+                dwell_seconds=min(0.35, dwell_s),
+                cooldown_seconds=1.4,
+            )
+            seq_buf.reset()
+            cur_cfg = (sign_lang, mode, conf_th, dwell_s)
 
-            def _format_top(items: List[Tuple[str, float]]) -> List[Dict[str, Any]]:
-                return [
-                    {
-                        "raw": lbl,
-                        "localized": translate_sign(lbl, lang=output_lang),
-                        "prob": round(float(prob), 4),
-                    }
-                    for lbl, prob in items
-                ]
+        if "," in b64_frame:
+            b64_frame = b64_frame.split(",", 1)[1]
+        img_bytes = base64.b64decode(b64_frame)
+        arr = np.frombuffer(img_bytes, dtype=np.uint8)
+        frame = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if frame is None:
+            return None
 
-            if det.features is None:
-                seq_buf.push(None)
-                if s_smoother:
-                    s_smoother.reset()
-                if d_smoother:
-                    d_smoother.reset()
-            elif s_model is None and d_model is None:
-                status = "Tracking active (no trained model)"
-            elif mode == "static" and s_model is not None and s_smoother is not None:
-                probs = s_model(det.features.reshape(1, -1), training=False).numpy()[0]
-                res = s_smoother.update(probs, now)
+        det = tracker.process(frame, draw=False)
+        now = time.perf_counter()
+        status = "No hand detected"
+        top_k: List[Dict[str, Any]] = []
+        progress = 0.0
+        label = None
+        localized_label = None
+        confidence = 0.0
+        committed_raw = None
+        committed_translated = None
+        committed_is_word = False
+
+        def _format_top(items: List[Tuple[str, float]]) -> List[Dict[str, Any]]:
+            return [
+                {
+                    "raw": lbl,
+                    "localized": translate_sign(lbl, lang=output_lang),
+                    "prob": round(float(prob), 4),
+                }
+                for lbl, prob in items
+            ]
+
+        def _predict(model, x: np.ndarray) -> np.ndarray:
+            if hasattr(model, "predict_probs"):
+                return model.predict_probs(x)
+            return model(x, training=False).numpy()[0]
+
+        if det.features is None:
+            seq_buf.push(None)
+            if s_smoother:
+                s_smoother.reset()
+            if d_smoother:
+                d_smoother.reset()
+        elif s_model is None and d_model is None:
+            status = "Tracking active (no trained model)"
+        elif mode == "static" and s_model is not None and s_smoother is not None:
+            probs = _predict(s_model, det.features.reshape(1, -1))
+            res = s_smoother.update(probs, now)
+            top_k = _format_top(res.top_k)
+            progress = res.progress
+            label = res.label
+            confidence = res.confidence
+            localized_label = translate_sign(res.label, lang=output_lang) if res.label else None
+            status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Uncertain"
+            if res.committed:
+                committed_raw = res.committed
+                committed_translated = translate_sign(res.committed, lang=output_lang)
+                committed_is_word = len(committed_translated) > 1
+        elif mode == "dynamic" and d_model is not None and d_smoother is not None:
+            seq_buf.push(det.features)
+            if not seq_buf.is_full():
+                status = f"Buffering {len(seq_buf)}/{config.SEQ_LEN}"
+            elif seq_buf.motion_energy() < config.MOTION_THRESHOLD:
+                status = "Idle (perform gesture)"
+                d_smoother.reset()
+            else:
+                probs = _predict(d_model, seq_buf.as_array()[None, :, :])
+                res = d_smoother.update(probs, now)
                 top_k = _format_top(res.top_k)
                 progress = res.progress
                 label = res.label
@@ -404,66 +441,31 @@ async def ws_recognize(websocket: WebSocket) -> None:
                 if res.committed:
                     committed_raw = res.committed
                     committed_translated = translate_sign(res.committed, lang=output_lang)
-                    committed_is_word = len(committed_translated) > 1
-            elif mode == "dynamic" and d_model is not None and d_smoother is not None:
-                seq_buf.push(det.features)
-                if not seq_buf.is_full():
-                    status = f"Buffering {len(seq_buf)}/{config.SEQ_LEN}"
-                elif seq_buf.motion_energy() < config.MOTION_THRESHOLD:
-                    status = "Idle (perform gesture)"
-                    d_smoother.reset()
-                else:
-                    probs = d_model(seq_buf.as_array()[None, :, :], training=False).numpy()[0]
-                    res = d_smoother.update(probs, now)
+                    committed_is_word = True
+                    seq_buf.reset()
+        else:
+            seq_buf.push(det.features)
+            energy = seq_buf.motion_energy() if seq_buf.is_full() else 0.0
+            if d_model is not None and d_smoother is not None and seq_buf.is_full() and energy >= config.MOTION_THRESHOLD:
+                probs_d = _predict(d_model, seq_buf.as_array()[None, :, :])
+                if float(np.max(probs_d)) >= max(0.75, conf_th):
+                    if s_smoother:
+                        s_smoother.reset()
+                    res = d_smoother.update(probs_d, now)
                     top_k = _format_top(res.top_k)
                     progress = res.progress
                     label = res.label
                     confidence = res.confidence
                     localized_label = translate_sign(res.label, lang=output_lang) if res.label else None
-                    status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Uncertain"
+                    status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Detecting motion..."
                     if res.committed:
                         committed_raw = res.committed
                         committed_translated = translate_sign(res.committed, lang=output_lang)
                         committed_is_word = True
                         seq_buf.reset()
-            else:
-                seq_buf.push(det.features)
-                energy = seq_buf.motion_energy() if seq_buf.is_full() else 0.0
-                if d_model is not None and d_smoother is not None and seq_buf.is_full() and energy >= config.MOTION_THRESHOLD:
-                    probs_d = d_model(seq_buf.as_array()[None, :, :], training=False).numpy()[0]
-                    if float(np.max(probs_d)) >= max(0.75, conf_th):
-                        if s_smoother:
-                            s_smoother.reset()
-                        res = d_smoother.update(probs_d, now)
-                        top_k = _format_top(res.top_k)
-                        progress = res.progress
-                        label = res.label
-                        confidence = res.confidence
-                        localized_label = translate_sign(res.label, lang=output_lang) if res.label else None
-                        status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Detecting motion..."
-                        if res.committed:
-                            committed_raw = res.committed
-                            committed_translated = translate_sign(res.committed, lang=output_lang)
-                            committed_is_word = True
-                            seq_buf.reset()
-                    elif s_model is not None and s_smoother is not None:
-                        d_smoother.reset()
-                        probs = s_model(det.features.reshape(1, -1), training=False).numpy()[0]
-                        res = s_smoother.update(probs, now)
-                        top_k = _format_top(res.top_k)
-                        progress = res.progress
-                        label = res.label
-                        confidence = res.confidence
-                        localized_label = translate_sign(res.label, lang=output_lang) if res.label else None
-                        status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Uncertain"
-                        if res.committed:
-                            committed_raw = res.committed
-                            committed_translated = translate_sign(res.committed, lang=output_lang)
-                            committed_is_word = len(committed_translated) > 1
                 elif s_model is not None and s_smoother is not None:
-                    if d_smoother:
-                        d_smoother.reset()
-                    probs = s_model(det.features.reshape(1, -1), training=False).numpy()[0]
+                    d_smoother.reset()
+                    probs = _predict(s_model, det.features.reshape(1, -1))
                     res = s_smoother.update(probs, now)
                     top_k = _format_top(res.top_k)
                     progress = res.progress
@@ -475,22 +477,45 @@ async def ws_recognize(websocket: WebSocket) -> None:
                         committed_raw = res.committed
                         committed_translated = translate_sign(res.committed, lang=output_lang)
                         committed_is_word = len(committed_translated) > 1
+            elif s_model is not None and s_smoother is not None:
+                if d_smoother:
+                    d_smoother.reset()
+                probs = _predict(s_model, det.features.reshape(1, -1))
+                res = s_smoother.update(probs, now)
+                top_k = _format_top(res.top_k)
+                progress = res.progress
+                label = res.label
+                confidence = res.confidence
+                localized_label = translate_sign(res.label, lang=output_lang) if res.label else None
+                status = f"{localized_label} ({confidence * 100:.0f}%)" if localized_label else "Uncertain"
+                if res.committed:
+                    committed_raw = res.committed
+                    committed_translated = translate_sign(res.committed, lang=output_lang)
+                    committed_is_word = len(committed_translated) > 1
 
-            await websocket.send_json(
-                {
-                    "ml_available": True,
-                    "hand_count": det.hand_count,
-                    "label": label,
-                    "localized_label": localized_label,
-                    "confidence": round(float(confidence), 4),
-                    "progress": round(float(progress), 4),
-                    "top_k": top_k,
-                    "committed_raw": committed_raw,
-                    "committed_translated": committed_translated,
-                    "committed_is_word": committed_is_word,
-                    "status": status,
-                }
-            )
+        latency_ms = (time.perf_counter() - t0) * 1000.0
+        return {
+            "ml_available": True,
+            "hand_count": det.hand_count,
+            "label": label,
+            "localized_label": localized_label,
+            "confidence": round(float(confidence), 4),
+            "progress": round(float(progress), 4),
+            "top_k": top_k,
+            "committed_raw": committed_raw,
+            "committed_translated": committed_translated,
+            "committed_is_word": committed_is_word,
+            "latency_ms": round(latency_ms, 1),
+            "status": status,
+        }
+
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            msg = json.loads(raw)
+            payload = await asyncio.to_thread(_process_frame, msg)
+            if payload is not None:
+                await websocket.send_json(payload)
     except WebSocketDisconnect:
         pass
     finally:
